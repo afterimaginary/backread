@@ -698,35 +698,51 @@ def to_json(summary: dict[str, Any]) -> str:
 # --- Markdown --------------------------------------------------------------------------------
 
 
-def _num(value: float | None, places: int = 3) -> str:
+def fmt_num(value: float | None, places: int = 3) -> str:
     return "n/a" if value is None else f"{value:.{places}f}"
 
 
-def _pct(value: float | None) -> str:
+def fmt_pct(value: float | None) -> str:
     return "n/a" if value is None else f"{100 * value:.1f}%"
 
 
-def _usd(value: float | None) -> str:
+def fmt_usd(value: float | None) -> str:
     return "n/a" if value is None else f"${value:.4f}"
 
 
-def _interval_text(estimate: Estimate | None, show: Any = _num) -> str:
+def fmt_interval(estimate: Estimate | None, show: Any = fmt_num) -> str:
     if estimate is None or estimate["low"] is None:
         return "n/a"
     return f"[{show(estimate['low'])}, {show(estimate['high'])}]"
 
 
-def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+def md_table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
     lines = ["| " + " | ".join(header) + " |", "|" + "|".join(" --- " for _ in header) + "|"]
     lines += ["| " + " | ".join(row) + " |" for row in rows]
     return lines
 
 
-def _run_tables(title: str, run: dict[str, Any]) -> list[str]:
-    arms: dict[str, Any] = run["arms"]
-    cases = len(run["cases"])
-    lines = [f"## {title}", "", f"`{run['model']}` at effort `{run['effort']}`, {cases} cases.", ""]
-    lines += _table(
+def flip_note(flip: dict[str, Any] | None) -> str:
+    """The sentence that goes next to every result that depends on summary state."""
+    if flip is None:
+        return (
+            "Summary state is one sample per question; its flip rate is unknown until a second"
+            " `summary` run is in."
+        )
+    return (
+        f"Summary state is one sample per question: between two `summary` runs it changed on"
+        f" {fmt_pct(flip['rate'])} of questions ({flip['flipped']} of {flip['questions']})."
+    )
+
+
+def run_line(run: dict[str, Any]) -> str:
+    """The run's model, effort and cases, as one sentence."""
+    return f"`{run['model']}` at effort `{run['effort']}`, {len(run['cases'])} cases."
+
+
+def arms_table(run: dict[str, Any]) -> list[str]:
+    """Each arm's score with its interval, usable share, stale-answer and trap rates and cost."""
+    return md_table(
         [
             "Arm",
             "Questions",
@@ -743,35 +759,41 @@ def _run_tables(title: str, run: dict[str, Any]) -> list[str]:
             [
                 f"`{arm}`",
                 str(a["questions"]),
-                _num(a["score"]["point"]),
-                _interval_text(a["score"]),
-                _pct(a["usable"]["share"]),
-                f"{_pct(a['stale_rate']['point'])} of {a['stale_rate']['questions']}",
-                f"{_pct(a['trap_rate']['point'])} of {a['trap_rate']['questions']}",
+                fmt_num(a["score"]["point"]),
+                fmt_interval(a["score"]),
+                fmt_pct(a["usable"]["share"]),
+                f"{fmt_pct(a['stale_rate']['point'])} of {a['stale_rate']['questions']}",
+                f"{fmt_pct(a['trap_rate']['point'])} of {a['trap_rate']['questions']}",
                 f"{a['tokens_per_question']:,.0f}",
-                _usd(a["usd_per_question"]),
-                _usd(a["usd_per_correct"]),
+                fmt_usd(a["usd_per_question"]),
+                fmt_usd(a["usd_per_correct"]),
             ]
-            for arm, a in arms.items()
+            for arm, a in run["arms"].items()
         ),
     )
-    lines += ["", f"### {title}: paired differences", ""]
-    lines += _table(
+
+
+def differences_table(run: dict[str, Any]) -> list[str]:
+    """Every pair of arms' paired differences in score and stale-answer rate, with intervals."""
+    return md_table(
         ["A - B", "Score", "95% interval", "Stale-answer rate", "95% interval"],
         (
             [
                 f"`{d['a']}` - `{d['b']}`",
-                _num(d["score"]["point"]),
-                _interval_text(d["score"]),
-                _pct(d["stale_rate"]["point"]),
-                _interval_text(d["stale_rate"], _pct),
+                fmt_num(d["score"]["point"]),
+                fmt_interval(d["score"]),
+                fmt_pct(d["stale_rate"]["point"]),
+                fmt_interval(d["stale_rate"], fmt_pct),
             ]
             for d in run["differences"]
         ),
     )
-    lines += ["", f"### {title}: search behaviour by summary state", ""]
+
+
+def by_state_table(run: dict[str, Any]) -> list[str]:
+    """Each arm's recovery rate by summary state, with the search arms' search rate and count."""
     rows: list[list[str]] = []
-    for arm, a in arms.items():
+    for arm, a in run["arms"].items():
         for state in STATES:
             s = a["by_state"][state]
             rows.append(
@@ -779,44 +801,48 @@ def _run_tables(title: str, run: dict[str, Any]) -> list[str]:
                     f"`{arm}`",
                     f"*{state}*",
                     str(s["questions"]),
-                    _pct(s.get("search_rate")) if arm in SEARCH_ARMS else "",
-                    _num(s.get("search_count"), 2) if arm in SEARCH_ARMS else "",
-                    _pct(s["recovery_rate"]),
+                    fmt_pct(s.get("search_rate")) if arm in SEARCH_ARMS else "",
+                    fmt_num(s.get("search_count"), 2) if arm in SEARCH_ARMS else "",
+                    fmt_pct(s["recovery_rate"]),
                 ]
             )
-    lines += _table(
+    return md_table(
         ["Arm", "Summary state", "Questions", "Search rate", "Search count", "Recovery rate"], rows
     )
+
+
+def cycles_table(run: dict[str, Any]) -> list[str]:
+    """Each arm's score at each cycle it was asked at."""
+    arms: dict[str, Any] = run["arms"]
     cycles = sorted({c["cycle"] for a in arms.values() for c in a["by_cycle"]})
-    lines += ["", f"### {title}: score by cycle", ""]
-    lines += _table(
+    return md_table(
         ["Arm"] + [f"Cycle {cycle}" for cycle in cycles],
         (
             [f"`{arm}`"]
             + [
-                next((_num(c["score"]) for c in a["by_cycle"] if c["cycle"] == cycle), "n/a")
+                next((fmt_num(c["score"]) for c in a["by_cycle"] if c["cycle"] == cycle), "n/a")
                 for cycle in cycles
             ]
             for arm, a in arms.items()
         ),
     )
-    lines += ["", f"### {title}: score by family", ""]
-    lines += _table(
+
+
+def families_table(run: dict[str, Any]) -> list[str]:
+    """Each arm's score in each family."""
+    arms: dict[str, Any] = run["arms"]
+    return md_table(
         ["Family"] + [f"`{arm}`" for arm in arms],
         (
-            [family] + [_num(a["by_family"][family]["score"]) for a in arms.values()]
+            [family] + [fmt_num(a["by_family"][family]["score"]) for a in arms.values()]
             for family in FAMILIES
         ),
     )
-    return [*lines, ""]
 
 
-def tables(summary: dict[str, Any]) -> str:
-    """The summary as Markdown tables. Rounding happens here only."""
-    states = summary["summary_states"]
-    lines = ["# Results", "", "Generated from traces by `backread_exp.analyze`. Do not edit.", ""]
-    lines += ["## Hypotheses", ""]
-    lines += _table(
+def hypotheses_table(summary: dict[str, Any]) -> list[str]:
+    """Each hypothesis's verdict and whether each of its conditions was met."""
+    return md_table(
         ["Hypothesis", "Verdict", "Conditions"],
         (
             [
@@ -829,8 +855,12 @@ def tables(summary: dict[str, Any]) -> str:
             for h in summary["hypotheses"]
         ),
     )
-    lines += ["", "## Summary state", ""]
-    lines += _table(
+
+
+def states_table(summary: dict[str, Any]) -> list[str]:
+    """How many questions the first `summary` run put in each state, and how many have none."""
+    states = summary["summary_states"]
+    return md_table(
         ["State", "Questions"],
         [[f"*{state}*", str(states[state])] for state in STATES]
         + [
@@ -838,17 +868,36 @@ def tables(summary: dict[str, Any]) -> str:
             ["unusable `summary` answer (no state)", str(states["unusable"])],
         ],
     )
+
+
+def _run_tables(title: str, run: dict[str, Any], flip: dict[str, Any] | None) -> list[str]:
+    lines = [f"## {title}", "", run_line(run), "", *arms_table(run)]
+    lines += ["", f"### {title}: paired differences", "", *differences_table(run)]
+    lines += ["", f"### {title}: search behaviour by summary state", "", *by_state_table(run)]
+    lines += ["", flip_note(flip)]
+    lines += ["", f"### {title}: score by cycle", "", *cycles_table(run)]
+    lines += ["", f"### {title}: score by family", "", *families_table(run)]
+    return [*lines, ""]
+
+
+def tables(summary: dict[str, Any]) -> str:
+    """The summary as Markdown tables. Rounding happens here only. The flip rate is given next
+    to every result that depends on summary state: hypothesis 2 and recovery by state."""
     flip = summary["flip"]
+    lines = ["# Results", "", "Generated from traces by `backread_exp.analyze`. Do not edit.", ""]
+    lines += ["## Hypotheses", "", *hypotheses_table(summary), ""]
+    lines += [f"Hypothesis 2 depends on summary state. {flip_note(flip)}", ""]
+    lines += ["## Summary state", "", *states_table(summary)]
     if flip is not None:
         lines += [
             "",
-            f"Flip rate between the two `summary` runs: {_pct(flip['rate'])} "
+            f"Flip rate between the two `summary` runs: {fmt_pct(flip['rate'])} "
             f"({flip['flipped']} of {flip['questions']} questions).",
         ]
     lines += [""]
-    lines += _run_tables("Main run", summary["main"])
+    lines += _run_tables("Main run", summary["main"], flip)
     if summary["second_model"] is not None:
-        lines += _run_tables("Second model", summary["second_model"])
+        lines += _run_tables("Second model", summary["second_model"], flip)
     return "\n".join(lines)
 
 

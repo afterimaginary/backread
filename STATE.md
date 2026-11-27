@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- `make report` regenerates every number, table and chart: `REPORT.md` holds generated blocks (results with intervals, verdicts, cost, ledger spend, chart links, gallery) between `<!-- generated:NAME -->` markers that the report rewrites, with prose outside; the tables, charts and summary are committed, and `make verify` fails if `make report` would change them. The flip rate now sits next to every result that depends on summary state (#25)
 - Main run on `claude-haiku-5-5`: all six arms on the 45 cases after the pilot's (10,146 questions), $12.43 against a $12.44 estimate, at least 99.9% usable answers in every arm; then a second `summary` run on all 48 cases under `summary-rerun-claude-haiku-5-5`, $0.55, flip rate 2.5% ([main run](docs/main-run.md)) (#23)
 - Memories for all 48 cases at both budgets: the 45 cases after the pilot's, 450 compactor calls, $2.76 spent against a $2.69 estimate; 1,024 memories average 1,016 tokens and 4,096 memories 3,984 ([compaction notes](docs/compaction-notes.md)) (#22)
 - The pilot's estimate survives the full run: `run` keeps a pilot-sized start's estimate in `pilot-estimate.json`, which the cost gate reads, and the gates count only the pilot's 3 cases, so recomputing `results/pilot-gates.json` after the full run resumes the pilot's directory gives the same file (PLAN.md, Deviations) (#88)

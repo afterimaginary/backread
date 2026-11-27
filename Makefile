@@ -8,9 +8,11 @@ ready:
 	$(UV) run --frozen pytest -q
 	$(UV) run --frozen python scripts/check_plan_frozen.py
 
-# Everything CI checks: ready plus slower offline tests. Never makes a paid API call.
+# Everything CI checks: ready, slower offline tests, and a check that `make report` leaves the
+# committed tables, charts and REPORT.md unchanged. Never makes a paid API call.
 verify: ready
 	$(UV) run --frozen pytest -q -m integration || [ $$? -eq 5 ]  # 5: no integration tests yet
+	./scripts/check-report.sh
 
 # The whole offline suite: unit and integration tests, all against the fake model. No key needed.
 test:
@@ -22,8 +24,9 @@ estimate:
 	$(UV) run --frozen python -m backread_exp estimate
 
 # Regenerates the tables and charts from saved traces: the runs in results/runs/ into results/,
-# and the gallery when results/gallery-picks.json exists.
-# `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` reports the offline run.
+# the gallery when results/gallery-picks.json exists, and REPORT.md's generated blocks.
+# `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` reports the
+# offline run and leaves REPORT.md alone.
 REPORT_RUNS ?= results/runs
 REPORT_OUT ?= results
 report:

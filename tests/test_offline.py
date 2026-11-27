@@ -144,3 +144,19 @@ def test_a_second_offline_run_makes_nothing_new(
     said = capsys.readouterr().out
     assert "Memories: 0 made" in said
     assert {run.name: len(list(read_traces(run))) for run in (offline / "runs").iterdir()} == traces
+
+
+def test_report_rewrites_the_blocks_of_a_document(offline: Path) -> None:
+    template = (REPO_ROOT / "REPORT.md").read_text()
+    document = offline / "REPORT.md"
+    document.write_text(template)
+    args = ["report", "--runs", str(offline / "runs"), "--out", str(offline)]
+    assert cli.main(args) == 0
+    assert (REPO_ROOT / "REPORT.md").read_text() == template, "only --out results rewrites it"
+    assert cli.main([*args, "--document", str(document)]) == 0
+    first = document.read_text()
+    assert first != template
+    assert "not run yet" not in first  # all three runs are in
+    assert 'src="charts/main-light.svg"' in first
+    assert cli.main([*args, "--document", str(document)]) == 0
+    assert document.read_text() == first

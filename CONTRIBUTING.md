@@ -21,11 +21,13 @@ The experiment's dataset is generated locally by CompactBench, which needs tikto
 | Command         | Does                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------- |
 | `make ready`    | Lint, format check, type check, unit tests, and the check that `PLAN.md` hasn't changed since it was frozen. Run it before opening a pull request. |
-| `make verify`   | `ready` plus slower integration tests. CI runs it on every PR.                         |
+| `make verify`   | `ready` plus slower integration tests, then `scripts/check-report.sh`, which fails if `make report` changes a committed generated file. CI runs it on every PR. |
 | `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
 | `make estimate` | Expected tokens and dollars for the real run, per arm, plus the memories still to make. |
-| `make report`   | Regenerates the tables (`results/summary.json`, `results/tables.md`) and charts (`results/charts/`) from the runs in `results/runs/`. |
+| `make report`   | Regenerates the tables (`results/summary.json`, `results/tables.md`), charts (`results/charts/`), gallery and the generated blocks in `REPORT.md` from the runs in `results/runs/`. |
 | `make offline`  | The whole pipeline on 2 cases with fake models (memories, runs, tables, charts) under the ignored `data/cache/offline/`. `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` regenerates its report. |
+
+The generated files are committed. After a run adds traces to `results/runs/` (or a change to the analysis, charts or gallery), run `make report` and commit what it rewrites, or `verify` fails. In `REPORT.md`, everything between a `<!-- generated:NAME -->` and `<!-- /generated:NAME -->` pair is rewritten on every report; write prose outside the markers, and cite a number by pointing at its block rather than copying it. The block names are listed in `backread_exp.document`.
 
 None of these makes a paid API call. Commands that call a model print a cost estimate first and stop at a hard spend cap.
 
