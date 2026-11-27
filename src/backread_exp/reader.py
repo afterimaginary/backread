@@ -1,8 +1,8 @@
 """The reader loop: a model answers one question from a context, with or without search.
 
 `answer_question` is the whole loop. It sends the request PLAN.md freezes under "Reader": the
-system text, one user message holding a context block and a question block, and, for the search
-arms, one search tool. It runs the reader's searches, at most `MAX_SEARCHES` per question,
+system text, a context message and a question message, and, for the search arms, one search
+tool. It runs the reader's searches, at most `MAX_SEARCHES` per question,
 parses the final JSON answer with one retry, scores it with CompactBench's scorer and writes the
 trace. What each arm puts in the prompt comes in as a `Prompt`; `backread_exp.arms` builds them.
 No agent framework: the loop is plain code over `Model.complete`.
@@ -75,7 +75,7 @@ TOTAL_CHARS = 1600
 NO_MATCHES = "No matches."
 SEARCH_LIMIT = "Search limit reached: 3 searches per question. Answer now from what you have."
 
-ONE_CALL_AT_A_TIME: ToolChoiceParam = {"type": "auto", "disable_parallel_tool_use": True}
+ANY_CALLS: ToolChoiceParam = {"type": "auto"}
 NO_CALLS: ToolChoiceParam = {"type": "none"}
 
 type Price = Callable[[str, Usage], float]
@@ -91,9 +91,9 @@ class Prompt:
     search: Index | None = None
     """The index over the original turns, for the search arms. None offers no tool."""
     nudge: str | None = None
-    """A sentence put before the question block's text, for `search-nudged`."""
+    """A sentence put before the question message's text, for `search-nudged`."""
     cache_context: bool = False
-    """Mark the context block for caching, so questions sharing it read it from the cache."""
+    """Mark the context message for caching, so questions sharing it read it from the cache."""
 
 
 @dataclass(frozen=True)
@@ -113,7 +113,7 @@ class Reading:
     replies: list[Reply]
     tool_calls: list[ToolCall]
     answer: object
-    """The parsed answer, or None if the last reply had none."""
+    """The parsed answer, or None if the last reply had none (or answered null)."""
 
 
 def answer_question(
@@ -137,7 +137,7 @@ def answer_question(
         cycle=slot.cycle,
         question_key=question.key,
         family=question.family,
-        context_ref=writer.store_context(prompt.context),
+        context_ref=writer.store_context(fenced_context(prompt.context)),
         tool_calls=reading.tool_calls,
         replies=[reply.raw for reply in reading.replies],
         answer=reading.answer,
@@ -154,16 +154,18 @@ def answer_question(
 def read(model: Model, prompt: Prompt, question: Probe, effort: Effort) -> Reading:
     """The loop: ask, run each search the reader asks for, and parse its final answer.
 
-    The fourth search is not run: its result says the limit is reached, and the next request
-    allows no tool calls. A final reply with no parsable answer (a refusal included) is sent
-    once more as the same request, and the second reply stands.
+    Searches past the third are not run: their result says the limit is reached, and the next
+    request allows no tool calls. A reply that ends its turn without a JSON object holding `Q1`
+    is sent once more as the same request, with no tool calls allowed, and the second reply
+    stands. A refusal or a `max_tokens` stop is not retried and has no answer.
     """
     messages = build_messages(prompt, question)
     tools = [SEARCH_TOOL] if prompt.search is not None else []
     schema = answer_schema([(QUESTION_ID, question)])
+    breakpoints = [0] if prompt.cache_context else []
     replies: list[Reply] = []
     calls: list[ToolCall] = []
-    choice = ONE_CALL_AT_A_TIME
+    choice = ANY_CALLS
     retried = False
     while True:
         reply = model.complete(
@@ -171,6 +173,7 @@ def read(model: Model, prompt: Prompt, question: Probe, effort: Effort) -> Readi
             messages,
             tools,
             effort,
+            breakpoints,
             tool_choice=choice if tools else None,
             output_schema=schema,
         )
@@ -187,27 +190,37 @@ def read(model: Model, prompt: Prompt, question: Probe, effort: Effort) -> Readi
             if len(calls) > MAX_SEARCHES:
                 choice = NO_CALLS
             continue
-        answer = parse_answer(reply)
-        if answer is not None or retried:
-            return Reading(replies, calls, answer)
+        found = answer_object(reply)
+        if found is not None or retried or reply.stop_reason != "end_turn":
+            return Reading(replies, calls, found[QUESTION_ID] if found is not None else None)
         retried = True
+        choice = NO_CALLS
+
+
+def fenced_context(context: str) -> str:
+    """The context as the reader sees it between the tags: fences redacted, stripped."""
+    redacted = context.replace("</context>", "</context_REDACTED>").replace(
+        "<context>", "<context_REDACTED>"
+    )
+    return redacted.strip() or "(empty)"
 
 
 def build_messages(prompt: Prompt, question: Probe) -> list[MessageParam]:
-    """The one user message: the fenced context block, then the question block."""
-    fenced = prompt.context.replace("</context>", "</context_REDACTED>").replace(
-        "<context>", "<context_REDACTED>"
-    )
-    context: TextBlockParam = {
-        "type": "text",
-        "text": CONTEXT_BLOCK.format(context=fenced.strip() or "(empty)"),
-    }
-    if prompt.cache_context:
-        context["cache_control"] = {"type": "ephemeral"}
+    """Two user messages, which the API reads as one turn: the context, then the question."""
     text = QUESTION_BLOCK.format(question=render_question(QUESTION_ID, question))
     if prompt.nudge is not None:
         text = f"{prompt.nudge}\n\n{text}"
-    return [{"role": "user", "content": [context, {"type": "text", "text": text}]}]
+    return [
+        {
+            "role": "user",
+            "content": [text_block(CONTEXT_BLOCK.format(context=fenced_context(prompt.context)))],
+        },
+        {"role": "user", "content": [text_block(text)]},
+    ]
+
+
+def text_block(text: str) -> TextBlockParam:
+    return {"type": "text", "text": text}
 
 
 def run_search(index: Index, block: ToolUseBlock, searches: int) -> ToolCall:
@@ -217,7 +230,7 @@ def run_search(index: Index, block: ToolUseBlock, searches: int) -> ToolCall:
         result = SEARCH_LIMIT
     else:
         snippets = index.search(
-            str(tool_input.get("query", "")),
+            str(tool_input["query"]),  # the tool is strict, so the query is always there
             k=SEARCH_SNIPPETS,
             snippet_chars=SNIPPET_CHARS,
             total_chars=TOTAL_CHARS,
@@ -241,16 +254,17 @@ def format_snippets(snippets: Sequence[tuple[str, str]]) -> str:
     return "\n\n".join(f"turn {turn}: {text}" for turn, text in snippets)
 
 
-def parse_answer(reply: Reply) -> object:
-    """The reply's answer to `Q1`, or None if its text holds no JSON object with that key.
+def answer_object(reply: Reply) -> dict[str, Any] | None:
+    """The JSON object holding the answer to `Q1`, if the reply ended its turn with one.
 
-    The JSON is found the way CompactBench's reader finds it, so prose or a code fence around
-    the object does not make an answer unparsable. A refusal has no text and so no answer.
+    The object is found the way CompactBench's reader finds it, so prose or a code fence around
+    it does not make an answer unparsable. A reply that stopped for any other reason, such as a
+    refusal or `max_tokens`, has no answer.
     """
-    parsed = load_json_object(reply.text)
-    if parsed is None:
+    if reply.stop_reason != "end_turn":
         return None
-    return parsed.get(QUESTION_ID)
+    parsed = load_json_object(reply.text)
+    return parsed if parsed is not None and QUESTION_ID in parsed else None
 
 
 def add_usage(a: Usage, b: Usage) -> Usage:

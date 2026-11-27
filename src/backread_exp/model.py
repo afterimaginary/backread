@@ -228,8 +228,8 @@ RETRYABLE_ERRORS = (anthropic.RateLimitError, anthropic.InternalServerError)
 class AnthropicModel:
     """Calls one Claude model through the official SDK.
 
-    Each request leaves `thinking` unset, so the model runs its default adaptive thinking, sends
-    the effort in `output_config`, and sets no sampling parameters. Credentials come from the
+    Each request runs adaptive thinking, sends the effort (and the answer schema, when given) in
+    `output_config`, and sets no sampling parameters. Credentials come from the
     environment or an `ant auth login` profile, resolved by the SDK. Refusals come back as a
     `Reply` with stop reason `"refusal"`; no fallback model is set, because a reply from another
     model would not measure the reader. Rate limits and server errors are retried here, with the
@@ -279,6 +279,7 @@ class AnthropicModel:
                     messages=marked,
                     tools=tools_param,
                     tool_choice=choice,
+                    thinking={"type": "adaptive"},
                     output_config=output_config,
                 )
             except RETRYABLE_ERRORS as error:

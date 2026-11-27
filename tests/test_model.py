@@ -146,6 +146,7 @@ def test_request_body() -> None:
         "messages": QUESTION,
         "tools": [SEARCH],
         "tool_choice": {"type": "auto"},
+        "thinking": {"type": "adaptive"},
         "output_config": {"effort": "high"},
     }
 
