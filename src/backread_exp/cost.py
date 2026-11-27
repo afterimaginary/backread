@@ -894,7 +894,8 @@ PILOT = Assumptions(
     },
     search_result=507,
 )
-"""`claude-haiku-5-5` at `high`, from the pilot's traces (`results/runs/main-claude-haiku-5-5`)."""
+"""`claude-haiku-5-5` at `high`, from the pilot's traces: the first 3 cases' in
+`results/runs/main-claude-haiku-5-5`, which the main run resumed."""
 
 SONNET_HIGH = replace(
     PILOT,

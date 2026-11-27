@@ -1,5 +1,6 @@
 """The estimator's measured assumptions match the saved traces they were measured from, and
-the estimator reproduces what those runs cost."""
+the estimator reproduces what those runs cost. Only the first `PILOT_CASES` cases count: the
+main run resumed the pilot's directory, and the assumptions come from the pilot alone."""
 
 from collections import Counter
 from collections.abc import Sequence
@@ -9,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 
+from backread_exp.analyze import manifest_case_order
 from backread_exp.arms import Arm
 from backread_exp.cost import (
     PILOT,
@@ -19,6 +21,7 @@ from backread_exp.cost import (
     estimate,
 )
 from backread_exp.estimate import _question_requests  # pyright: ignore[reportPrivateUsage]
+from backread_exp.gates import PILOT_CASES
 from backread_exp.trace import Trace, read_traces
 
 RESULTS = REPO_ROOT / "results"
@@ -28,10 +31,16 @@ MEASURED: list[tuple[Assumptions, str, Path]] = [
     (SONNET_MEDIUM, "claude-sonnet-5-5", RESULTS / "calibration" / "reader-sonnet-medium"),
 ]
 SEARCH_ARMS = ("search", "search-nudged")
+CASES = frozenset(manifest_case_order()[:PILOT_CASES])
+
+
+def measured(run_dir: Path) -> list[Trace]:
+    """The traces the assumptions were measured from: the first `PILOT_CASES` cases'."""
+    return [t for t in read_traces(run_dir) if t.case_id in CASES]
 
 
 def traces(run_dir: Path, arm: str) -> list[Trace]:
-    found = [t for t in read_traces(run_dir) if t.arm == arm]
+    found = [t for t in measured(run_dir) if t.arm == arm]
     assert found, f"no {arm} traces in {run_dir}"
     return found
 
@@ -50,7 +59,7 @@ def prompt(reply: dict[str, Any]) -> int:
 
 
 def measured_arms(run_dir: Path) -> list[str]:
-    return sorted({t.arm for t in read_traces(run_dir)})
+    return sorted({t.arm for t in measured(run_dir)})
 
 
 @pytest.mark.parametrize(("assumptions", "model", "run_dir"), MEASURED)

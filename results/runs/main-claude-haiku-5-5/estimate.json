@@ -1,70 +1,71 @@
 {
   "model": "claude-haiku-5-5",
   "counter": "token-counting endpoint",
-  "questions": 666,
-  "total_usd": 0.9757692,
+  "assumptions": "the pilot (claude-haiku-5-5, high, 111 questions per arm)",
+  "questions": 10812,
+  "total_usd": 13.37310039,
   "total": {
-    "requests": 999,
-    "input": 2950533,
-    "cache_write": 893706,
-    "cache_read": 7456749,
-    "output": 225330,
-    "usd": 0.9757692
+    "requests": 14838.090090090089,
+    "input": 42239796.06306306,
+    "cache_write": 14319524.0,
+    "cache_read": 120772627.0,
+    "output": 3215141.3873873875,
+    "usd": 13.37310039
   },
   "by_arm": {
     "floor": {
-      "questions": 111,
-      "requests": 111,
-      "input": 58006,
-      "cache_write": 0,
-      "cache_read": 0,
-      "output": 7770,
-      "usd": 0.009685599999999999
+      "questions": 1802,
+      "requests": 1802.0,
+      "input": 951359.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 126140.0,
+      "usd": 0.1582059
     },
     "summary": {
-      "questions": 111,
-      "requests": 111,
-      "input": 244094,
-      "cache_write": 0,
-      "cache_read": 0,
-      "output": 17760,
-      "usd": 0.033289400000000004
+      "questions": 1802,
+      "requests": 1802.0,
+      "input": 3977056.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 313548.0,
+      "usd": 0.5544796000000001
     },
     "summary-big": {
-      "questions": 111,
-      "requests": 111,
-      "input": 775774,
-      "cache_write": 0,
-      "cache_read": 0,
-      "output": 28860,
-      "usd": 0.0920074
+      "questions": 1802,
+      "requests": 1802.0,
+      "input": 12184959.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 387430.0,
+      "usd": 1.4122109
     },
     "search": {
-      "questions": 111,
-      "requests": 222,
-      "input": 671782,
-      "cache_write": 0,
-      "cache_read": 0,
-      "output": 55500,
-      "usd": 0.0949282
+      "questions": 1802,
+      "requests": 2905.927927927928,
+      "input": 8637881.675675675,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 700328.6306306307,
+      "usd": 1.213952482882883
     },
     "search-nudged": {
-      "questions": 111,
-      "requests": 333,
-      "input": 1142871,
-      "cache_write": 0,
-      "cache_read": 0,
-      "output": 73260,
-      "usd": 0.1509171
+      "questions": 1802,
+      "requests": 4724.162162162162,
+      "input": 15537181.387387387,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 954280.7567567567,
+      "usd": 2.030858517117117
     },
     "ceiling": {
-      "questions": 111,
-      "requests": 111,
-      "input": 58006,
-      "cache_write": 893706,
-      "cache_read": 7456749,
-      "output": 42180,
-      "usd": 0.5949415
+      "questions": 1802,
+      "requests": 1802,
+      "input": 951359,
+      "cache_write": 14319524,
+      "cache_read": 120772627,
+      "output": 733414,
+      "usd": 8.00339299
     }
   },
   "long_prompts": [
@@ -85,6 +86,276 @@
       "case_id": "mixed-elite-c4-24abb600bfb308a0",
       "cycle": 4,
       "tokens": 100020
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-bc377be10d0f9828",
+      "cycle": 4,
+      "tokens": 101507
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-45be9edbb853c95b",
+      "cycle": 4,
+      "tokens": 97663
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-685a8ae64be18e22",
+      "cycle": 4,
+      "tokens": 102505
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-01e59e8a0bfbdffe",
+      "cycle": 4,
+      "tokens": 99679
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-dfa828edea633e4c",
+      "cycle": 4,
+      "tokens": 99404
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-fb55cfac228f851b",
+      "cycle": 4,
+      "tokens": 98204
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-8130819b5a382981",
+      "cycle": 4,
+      "tokens": 103256
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-32aec5659318ef05",
+      "cycle": 4,
+      "tokens": 99835
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-e9559ceeec6e5099",
+      "cycle": 4,
+      "tokens": 98496
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-6fc972eb7ab92b46",
+      "cycle": 4,
+      "tokens": 97912
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-01583eca6855f044",
+      "cycle": 4,
+      "tokens": 100430
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-11f9836b44cb081c",
+      "cycle": 4,
+      "tokens": 99829
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-dc680fa142732ba0",
+      "cycle": 4,
+      "tokens": 100042
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-4594bc52185283e1",
+      "cycle": 4,
+      "tokens": 99577
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-95cfe9e759ed53b6",
+      "cycle": 4,
+      "tokens": 99073
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-304f70ed10710252",
+      "cycle": 4,
+      "tokens": 100768
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-58e1c825c441ffa5",
+      "cycle": 4,
+      "tokens": 100535
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-f0d116b4fd55738b",
+      "cycle": 4,
+      "tokens": 98711
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-091f6994e370a98e",
+      "cycle": 4,
+      "tokens": 99470
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-1a789531706561ce",
+      "cycle": 4,
+      "tokens": 101414
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-6811b53c89505410",
+      "cycle": 4,
+      "tokens": 99047
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-d1faf18f4f223cc7",
+      "cycle": 4,
+      "tokens": 99285
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-e9f56de3a9f7e82b",
+      "cycle": 4,
+      "tokens": 100740
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-a237b95e6c5611a7",
+      "cycle": 4,
+      "tokens": 99139
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-cc7ed24db30d1bbf",
+      "cycle": 4,
+      "tokens": 98465
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-7d84169f90d3aa33",
+      "cycle": 4,
+      "tokens": 99058
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-285c514068734dec",
+      "cycle": 4,
+      "tokens": 102066
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-a92d689b6af7253a",
+      "cycle": 4,
+      "tokens": 100338
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-922d836a480ba818",
+      "cycle": 4,
+      "tokens": 102824
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-6a27c589e910b09f",
+      "cycle": 4,
+      "tokens": 100844
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-1ead193f6209443e",
+      "cycle": 4,
+      "tokens": 98536
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-3edcc1c88b9d64c6",
+      "cycle": 4,
+      "tokens": 104144
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-60b814288e6d995c",
+      "cycle": 4,
+      "tokens": 99485
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-6f159f97e8ee63d8",
+      "cycle": 4,
+      "tokens": 101236
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-19be5b59aac40628",
+      "cycle": 4,
+      "tokens": 97830
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-ddf8e79c981ddacb",
+      "cycle": 4,
+      "tokens": 103284
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-34acde0a47939470",
+      "cycle": 4,
+      "tokens": 101343
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-5ba0b0875bbf27c6",
+      "cycle": 4,
+      "tokens": 100384
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-4e93cc7e51b0fae3",
+      "cycle": 4,
+      "tokens": 99030
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-180ddc790800bfa8",
+      "cycle": 4,
+      "tokens": 103735
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-dedd868e0f618a88",
+      "cycle": 4,
+      "tokens": 98946
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-d8c828f5aca64caf",
+      "cycle": 4,
+      "tokens": 100737
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-07f1931537afe187",
+      "cycle": 4,
+      "tokens": 101955
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-72e92b5b727db880",
+      "cycle": 4,
+      "tokens": 99462
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-8092acb524557ca8",
+      "cycle": 4,
+      "tokens": 100994
     }
   ],
   "assumed_memories": 0
