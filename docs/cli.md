@@ -9,6 +9,8 @@ backread get <handle>        # the record a handle names, up to 4,000 characters
 
 From a checkout, run it as `uv run backread …` or `uv run python -m backread …`.
 
+The [Claude Code plugin](plugin.md) bundles it, with a skill and a hook that points the model at it after each compaction.
+
 ## Which transcript
 
 Both commands read the most recently written main transcript in Claude Code's project folder for the working directory: `~/.claude/projects/<project>/` (or under `$CLAUDE_CONFIG_DIR`), where `<project>` is the directory's path with every character other than an ASCII letter or digit replaced by `-`. When that folder has no transcript, the nearest parent directory's folder is used, so it also works from a subdirectory of the session's.

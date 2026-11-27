@@ -1,0 +1,4 @@
+#!/bin/sh
+# The backread command, from the copy bundled with the plugin. Claude Code puts bin/ on the Bash
+# tool's PATH while the plugin is enabled.
+exec "$(dirname "$0")/../scripts/run" backread.cli "$@"

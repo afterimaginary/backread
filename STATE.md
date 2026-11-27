@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
 - `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)
 - Transcript parser: the conversation before the last compaction, with its subagents, as records with line handles ([what it searches](docs/transcript-format.md#what-backread-searches)) (#30)
 - The reader estimate uses measured output per request in each arm (70 to 380 tokens, not 800), from a $0.42 calibration run on the pilot cases; the pilot estimate drops from $1.18 to $0.83 (#20)
