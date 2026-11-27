@@ -4,15 +4,15 @@
 
 ## Where We Are
 
-Repository set up, with `make ready` / `make verify` / `make test` and the `verify` check. The practice suite loads, answers score with CompactBench's scorer, memories come from calling CompactBench's compactor directly (tested with a stub provider only), BM25 search is built, and the model interface has a scripted fake model and an Anthropic client. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. No reader or arms yet.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. Still to come: `REPORT.md`, with `make report` filling its generated blocks, the hook's final sentence once the report names the best search arm, and the README.
 
 ## Features
 
-- [ ] Load a CompactBench case and score one question (Milestone 0)
-- [ ] All six arms run end to end against a fake model (Milestone 1)
+- [x] Load a CompactBench case and score one question (Milestone 0)
+- [x] All six arms run end to end against a fake model (Milestone 1)
 - [x] Pilot run on 3 cases (Milestone 2)
-- [ ] Full run and `REPORT.md` (Milestone 3)
-- [ ] `backread` command and Claude Code plugin (Milestone 4)
+- [ ] Full run and `REPORT.md` (Milestone 3): both runs are done; `REPORT.md` remains
+- [ ] `backread` command and Claude Code plugin (Milestone 4): both built; the hook's sentence waits for the report
 - [ ] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
@@ -55,8 +55,9 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Up Next
 
-1. Tag `plan-frozen` on main once #6 merges
-2. Milestone 1: harness with a fake model (#9, #10, #12 to #18)
+1. `REPORT.md`, with `make report` filling its generated blocks and a CI check that they're current (#25, #27), and the five gallery picks (#26)
+2. Set the hook's sentence from the search arm the report names (#32)
+3. README with the finding and the chart (#34), then the pre-publication check (#35)
 
 ## Needs Your Decision
 
