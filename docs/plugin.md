@@ -28,16 +28,16 @@ Claude Code fires `SessionStart` with `source` set to `compact` after every comp
 The hook prints one line, under 300 characters:
 
 ```text
-The summary in <context> may be out of date: check exact values, owners, dates and rules with the search tool before answering. The search tool is `backread search <words> --transcript ~/.claude/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl`.
+`backread search <words> --transcript ~/.claude/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl` searches the original conversation that the summary was written from, by keywords, and returns up to 3 short excerpts with their handles.
 ```
 
-The first sentence is `NUDGE` in [`src/backread/hook.py`](../src/backread/hook.py), the only place it is written. It is to be the sentence of the search arm that does best in the experiment, and a test checks it matches the frozen wording in [PLAN.md](../PLAN.md#nudge-sentence). Until REPORT.md is written it is `search-nudged`'s.
+What follows the command is `DESCRIPTION` in [`src/backread/hook.py`](../src/backread/hook.py), the only place it is written. [REPORT.md](../REPORT.md#the-tool) names `search` as the arm to ship: it tells the agent the search exists without saying the summary may be wrong. So the line is that arm's neutral tool sentence from [PLAN.md](../PLAN.md#search-tool), with three changes for Claude Code: it follows the command instead of a tool name, it drops `<context>` (Claude Code's summary has no such tag), and it ends at "handles", since `backread` marks excerpts with handles and doesn't limit searches per question. A test applies those changes to the frozen sentence and checks the result matches. Like the arm's tool description, it states what the command does and gives no instruction.
 
-The rest names this session's transcript, from the hook's `transcript_path` input, so `backread` reads this session even when another one in the same folder wrote last. When the whole path would make the line too long, the project folder is written as `*` and the path is quoted; `backread` expands the `*` to the one folder holding that session. When that is too long too, the line leaves the transcript out and `backread` falls back to the newest transcript for the folder.
+The command names this session's transcript, from the hook's `transcript_path` input, so `backread` reads this session even when another one in the same folder wrote last. When the whole path would make the line too long, the project folder is written as `*` and the path is quoted; `backread` expands the `*` to the one folder holding that session. When that is too long too, the line leaves the transcript out and `backread` falls back to the newest transcript for the folder.
 
 ## In a real session
 
-[One compacted session](trial-session.md) with the plugin loaded, on Claude Code 2.1.327: after the hook's line, the agent searched once with `backread` and found the details the summary had dropped.
+[One compacted session](trial-session.md) with the plugin loaded, on Claude Code 2.1.327: after the hook's line (then in `search-nudged`'s wording), the agent searched once with `backread` and found the details the summary had dropped.
 
 ## How the bundled copy works
 

@@ -3,7 +3,7 @@
 One Claude Code session, run to a compaction with [the plugin](plugin.md) loaded, then asked about details the summary had dropped. The agent searched with `backread` after reading the hook's line, found them, and answered correctly.
 
 - **Claude Code** 2.1.327, model Sonnet 5.5 (`claude-sonnet-5-5`), run on 2026-11-27 (UTC).
-- **The plugin** from this repository, loaded with `--plugin-dir plugin`; its hook sentence is still `search-nudged`'s.
+- **The plugin** from this repository, loaded with `--plugin-dir plugin`; its hook sentence was then `search-nudged`'s.
 - **Cost:** about $0.10 for the whole session, the total Claude Code reported after the last turn.
 
 ## The session
@@ -59,5 +59,5 @@ Turns 4 and 5, rendered from the session's JSON output and transcript: the brack
 ## Notes
 
 - **Claude Code's summary points at the transcript too.** In 2.1.327 the summary includes, near its end, "If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at:" and the transcript's path. The agent used `backread` instead here, but without the plugin it could read the raw JSONL file. This run doesn't show how often it would, or what that costs.
-- **The hook sentence names `<context>`**, the tag the experiment's prompts wrap the memory in. Claude Code's summary has no such tag; the agent searched anyway. The sentence changes when the report picks the best arm.
+- **The hook sentence names `<context>`**, the tag the experiment's prompts wrap the memory in. Claude Code's summary has no such tag; the agent searched anyway. The plugin now uses the `search` arm's neutral wording, without the tag ([the hook](plugin.md#the-hook)).
 - **One session, one model, an easy question.** It shows the pieces work together in a real session; it is not a measure of how often an agent searches or how well. That is what the experiment is for.
