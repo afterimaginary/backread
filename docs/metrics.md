@@ -9,6 +9,8 @@ The definitions are [PLAN.md](../PLAN.md)'s; this page says how they are read fr
 
 ## Commands
 
+`make report` runs the analysis and then the charts over the runs in `results/runs/`, found by run id (see `backread_exp.report`). Either module also runs on its own:
+
 ```sh
 uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR...] [--second-model RUN_DIR...] [--out results]
 uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X] [--out results/pilot-gates.json]

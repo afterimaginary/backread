@@ -415,7 +415,6 @@ def test_a_paid_run_refuses_to_start_without_its_memories(
         return CharCounter()
 
     monkeypatch.setattr(cli, "best_counter", chars)
-    monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path / "no-memories"))
 
     def no_guard(*args: object, **kwargs: object) -> None:
         raise AssertionError("opened a spend guard")
@@ -423,6 +422,7 @@ def test_a_paid_run_refuses_to_start_without_its_memories(
     monkeypatch.setattr(cli, "SpendGuard", no_guard)
     args = run_args(tmp_path, "--cases", "1", "--max-usd", "1")
     args[2:5] = ["summary", "--model", "claude-haiku-5-5"]
+    args += ["--memories", str(tmp_path / "no-memories")]
     assert main(args) == 1
     said = lines(capsys)
     assert "produce them before a paid run" in said[-1]

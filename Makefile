@@ -21,12 +21,20 @@ test:
 estimate:
 	$(UV) run --frozen python -m backread_exp estimate
 
-# Regenerates every number, table and chart in the report from saved traces. Stub until the analysis lands.
+# Regenerates the tables and charts from saved traces: the runs in results/runs/ into results/.
+# `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` reports the offline run.
+REPORT_RUNS ?= results/runs
+REPORT_OUT ?= results
 report:
-	@echo "report: nothing to report yet"
+	$(UV) run --frozen python -m backread_exp report --runs $(REPORT_RUNS) --out $(REPORT_OUT)
+
+# The whole pipeline on 2 cases with fake models: memories, runs, tables and charts, under the
+# ignored data/cache/offline/. No key, no cost.
+offline:
+	$(UV) run --frozen python -m backread_exp offline
 
 # Installs a git pre-push hook that runs `make ready`.
 hooks:
 	./scripts/install-pre-push.sh
 
-.PHONY: ready verify test estimate report hooks
+.PHONY: ready verify test estimate report offline hooks
