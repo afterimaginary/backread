@@ -134,12 +134,20 @@ def load_artifact(path: Path) -> CompactionArtifact:
     return CompactionArtifact.model_validate(record["artifact"])
 
 
+def projected_prompt_tokens(case: Case, position: int, budget: int) -> int:
+    """CompactBench's projection of the compactor prompt for `case`'s cycle at `position`, in
+    `cl100k_base` tokens: the cycle's new turns, the previous summary at its full budget after
+    cycle 0, and the prompt's fixed text."""
+    turns = render_turns(compactbench_turns(case.cycles[position].turns))
+    summary = budget if position > 0 else 0
+    return count_tokens(turns) + summary + COMPACT_OVERHEAD_TOKENS
+
+
 def estimate_memories(todos: Sequence[Todo], budget: int) -> Estimate:
     """Projected tokens and dollars for the compactor calls `todos` need, one per cycle.
 
-    Input follows CompactBench's own projection: each call reads the cycle's new turns, the
-    previous summary at its full budget after cycle 0, and the prompt's fixed text, converted to
-    Haiku's tokens with `COMPACTOR_TOKENIZER_RATIO`. Output is the pilot's measured mean per call
+    Input is CompactBench's own projection (`projected_prompt_tokens`), converted to Haiku's
+    tokens with `COMPACTOR_TOKENIZER_RATIO`. Output is the pilot's measured mean per call
     at `budget` (`MEASURED_OUTPUT_TOKENS`), not CompactBench's assumption that a call writes the
     budget, since Haiku writes past it and its thinking is billed as output too.
     """
@@ -147,9 +155,7 @@ def estimate_memories(todos: Sequence[Todo], budget: int) -> Estimate:
     requests: list[Tokens] = []
     for item in todos:
         for position in range(item.start, len(item.case.cycles)):
-            turns = render_turns(compactbench_turns(item.case.cycles[position].turns))
-            summary = budget if position > 0 else 0
-            prompt = count_tokens(turns) + summary + COMPACT_OVERHEAD_TOKENS
+            prompt = projected_prompt_tokens(item.case, position, budget)
             requests.append(Tokens(input=prompt * COMPACTOR_TOKENIZER_RATIO, output=output))
     return estimate(COMPACTOR_MODEL, requests)
 

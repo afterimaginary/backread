@@ -17,24 +17,22 @@ import httpx2
 import pytest
 from compactbench.providers import CompletionRequest, CompletionResponse, Provider
 from compactbench.providers.mock import MockProvider
-from compactbench.rendering import render_turns
 from compactbench.runner.estimate import estimate_run
 from compactbench.scenarios import expand_suite, get_suite
-from compactbench.tokens import count_tokens
 
 from backread_exp import cli, cost
 from backread_exp.arms import MemoryFiles
 from backread_exp.compact import COMPACTOR_MODEL
 from backread_exp.cost import REPO_ROOT, Ledger, spent
-from backread_exp.dataset import SUITE, Case, compactbench_turns, load_practice
+from backread_exp.dataset import SUITE, Case, load_practice
 from backread_exp.memories import (
-    COMPACT_OVERHEAD_TOKENS,
     COMPACTOR_TOKENIZER_RATIO,
     MEASURED_OUTPUT_TOKENS,
     command,
     estimate_memories,
     load_artifact,
     produce,
+    projected_prompt_tokens,
     todo,
 )
 from backread_exp.sample import ordered_cases
@@ -234,30 +232,29 @@ PILOT_MEMORIES = REPO_ROOT / "data" / "memories"
 
 
 def pilot_records(budget: int) -> list[dict[str, Any]]:
-    paths = sorted((PILOT_MEMORIES / str(budget)).glob("*/*.json"))
-    assert len(paths) == 15
-    return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    """The saved memories of the pilot's 3 cases at `budget`, whatever later runs add."""
+    records: list[dict[str, Any]] = []
+    for case in ordered_cases(load_practice())[:3]:
+        paths = sorted((PILOT_MEMORIES / str(budget) / case.case_id).glob("*.json"))
+        assert len(paths) == len(case.cycles)
+        records += [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    return records
 
 
 @pytest.mark.parametrize("budget", [1024, 4096])
-def test_measured_sizes_are_the_pilots(budget: int) -> None:
-    """The constants are the committed pilot memories' mean output and input ratio."""
-    records = pilot_records(budget)
-    outputs = [record["usage"]["output"] for record in records]
+def test_measured_output_is_the_pilots(budget: int) -> None:
+    outputs = [record["usage"]["output"] for record in pilot_records(budget)]
     assert MEASURED_OUTPUT_TOKENS[budget] == round(sum(outputs) / len(outputs))
 
+
+def test_compactor_tokenizer_ratio_is_the_pilots() -> None:
+    """Billed input over projected input, over every pilot call at both budgets."""
     cases = {case.case_id: case for case in load_practice()}
     projected = billed = 0
-    for budget_ in (1024, 4096):
-        for record in pilot_records(budget_):
-            cycle: int = record["cycle"]
-            turns = cases[str(record["case_id"])].cycles[cycle].turns
-            summary = budget_ if cycle > 0 else 0
-            projected += (
-                count_tokens(render_turns(compactbench_turns(turns)))
-                + summary
-                + COMPACT_OVERHEAD_TOKENS
-            )
+    for budget in (1024, 4096):
+        for record in pilot_records(budget):
+            case = cases[str(record["case_id"])]
+            projected += projected_prompt_tokens(case, int(record["cycle"]), budget)
             billed += record["usage"]["input"]
     assert round(billed / projected, 2) == COMPACTOR_TOKENIZER_RATIO
 
