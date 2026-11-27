@@ -18,6 +18,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Recently Done
 
 - `make offline` runs memories, runs, tables and charts on 2 cases with fake models, `make report` regenerates tables and charts from saved runs, and `make test` includes the offline run (#18)
+- The PLAN.md freeze check fails closed: a missing or moved `plan-frozen` tag fails it (#46)
 - The main chart and six supporting charts from `summary.json`, SVG and PNG, light and dark ([charts](docs/charts.md)) (#17)
 - Grid runner with bounded concurrency, resume, ordered `ceiling` caching and the pilot-gates check, plus `make estimate` (#15)
 - `memories` command: saves each memory with its tokens, usage and artifact, skips saved ones, estimates for free and pays only through the spend guard (#14)

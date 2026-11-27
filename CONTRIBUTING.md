@@ -31,7 +31,7 @@ None of these makes a paid API call. Commands that call a model print a cost est
 
 ## The frozen plan
 
-[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, the only allowed change is a new entry in its Deviations section; `make ready` fails on any other edit. Record a necessary change there, with its date and reason.
+[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, the only allowed change is a new entry in its Deviations section; `make ready` fails on any other edit, and also when the tag is missing or no longer points at the commit it was made on (a `--no-tags` clone needs `git fetch origin tag plan-frozen`). Record a necessary change there, with its date and reason.
 
 ## Pull requests
 
