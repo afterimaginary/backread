@@ -16,7 +16,7 @@ uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR
 uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X] [--out results/pilot-gates.json]
 ```
 
-A run can span several run directories (for example the pilot's, when its traces count toward the main run). Its traces must share one reader model and effort, and no question may appear twice. Both commands read the case order from the committed question-set manifest (`data/question-sets.csv`), so neither generates the suite or touches the network. The gates command takes the pilot's estimate from each run directory's `estimate.json` (`total_usd`, summed), which the runner writes once when a run starts; `--estimate-usd` overrides it.
+A run can span several run directories (for example the pilot's, when its traces count toward the main run). Its traces must share one reader model and effort, and no question may appear twice. Both commands read the case order from the committed question-set manifest (`data/question-sets.csv`), so neither generates the suite or touches the network. The gates command takes the pilot's estimate from each run directory's `pilot-estimate.json` (`total_usd`, summed); `--estimate-usd` overrides it. The runner writes that file whenever it starts a run of at most 3 cases, beside `estimate.json`, which every start rewrites, so a full run that resumes the pilot's directory leaves the pilot's estimate alone. The gates count only traces of the first 3 cases in case order and print how many they left out, so recomputing them after the full run has resumed the pilot's directory gives the same file as before.
 
 ## From a trace
 

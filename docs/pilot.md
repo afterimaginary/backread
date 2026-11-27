@@ -24,7 +24,7 @@ Two gate readings are recorded in PLAN.md's Deviations. The caching gate is read
 
 ## Per arm
 
-Tokens are per question, summed over a question's requests. Dollars are measured against the estimate saved in the run's `estimate.json`. Scores are the plan's headline score (the mean of the eight family means), for orientation only.
+Tokens are per question, summed over a question's requests. Dollars are measured against the estimate saved in the run's `pilot-estimate.json`. Scores are the plan's headline score (the mean of the eight family means), for orientation only.
 
 | arm | requests | input / q | cache write / q | cache read / q | output / q | searches / q | measured | estimate | ratio | score |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -153,4 +153,5 @@ How sure these numbers are:
 
 - **Run id spend.** The ledger holds $1.709 under `main-claude-haiku-5-5`, and $0.905 of that is the superseded first pilot's. The run cap counted all of it when the pilot ran. It now counts only spend made since the run directory was created (`created_at` in its `run.json`, 03:52:26 UTC here), which splits the ledger exactly: the first pilot's 916 entries ($0.905) are all earlier, this run's 916 ($0.805) all later. A full run that resumes this run id starts with $0.805 counted against its `--max-usd`.
 - **The first pilot's traces share the run id.** The traces in `results/runs/pilot-1-69c269f` still carry `run_id: main-claude-haiku-5-5`. Reports find runs by directory name (`main-*`), so they leave it out. Loading both directories as one run fails with duplicate traces.
+- **The pilot's estimate.** The full run resumes this run directory and rewrites its `estimate.json` with the 48-case estimate. The pilot's printed estimate, $0.976, is kept in `pilot-estimate.json`, which the cost gate reads, and the gates count only the first 3 cases' traces, so recomputing `results/pilot-gates.json` after the full run gives the same file. `pilot-estimate.json` was added to both pilot directories by copying their `estimate.json`, which still held the pilot's estimate (#88).
 - **Caps for the full runs.** `run` prints the whole run's estimate and then what is still to run. Set `--max-usd` from the still-to-run figure. For the main run that is 1.5 × $12.54 = $18.81, plus the $0.805 the cap already counts for `main-claude-haiku-5-5`: `--max-usd 19.62`. For the second-model run it is 1.5 × $21.30 = $31.95.

@@ -13,7 +13,15 @@ when any run directory's `run.json` records another harness hash, since a passin
 with the current hash would let the full run start on traces made by different code.
 
 The estimate is the one printed before the pilot started: by default the `total_usd` of each
-run directory's `estimate.json`, which the runner writes once when the run starts, summed.
+run directory's `pilot-estimate.json`, summed. The runner writes that file each time it starts a
+run of at most `PILOT_CASES` cases, beside `estimate.json`, which every start rewrites. So when
+the full run resumes the pilot's directory, `estimate.json` moves to the full run's estimate and
+`pilot-estimate.json` keeps the pilot's.
+
+Only traces of the first `PILOT_CASES` cases in case order count: once the full run has resumed
+the pilot's directory, the later cases' traces are the full run's, which could only start after
+a pass for this harness. So recomputing the gates afterwards gives what they gave before.
+
 Gate thresholds are PLAN.md's and are compared exactly. The file format is in docs/metrics.md.
 """
 
@@ -21,7 +29,7 @@ import argparse
 import hashlib
 import json
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -33,18 +41,19 @@ from backread_exp.analyze import (
     exact_score,
     family_scores,
     is_usable,
-    load_run,
+    make_run,
     manifest_case_order,
     question_key,
 )
 from backread_exp.sample import read_manifest, select
 from backread_exp.scoring import ProbeFormat, schema_key
-from backread_exp.trace import Trace
+from backread_exp.trace import Trace, read_traces
 
 PILOT_MODEL = "claude-haiku-5-5"
 PILOT_EFFORT = "high"
 PILOT_CASES = 3
-ESTIMATE_FILE = "estimate.json"
+PILOT_ESTIMATE_FILE = "pilot-estimate.json"
+"""The estimate a run was last started with at pilot size, which the cost gate reads."""
 RUN_INFO_FILE = "run.json"
 """`run.RUN_INFO`, repeated because `run` imports this module."""
 
@@ -257,22 +266,38 @@ def check_harness(run_dirs: Sequence[Path], harness: str) -> None:
             )
 
 
+def save_pilot_estimate(run_dir: Path, estimate: Mapping[str, Any]) -> None:
+    """Save the estimate a pilot-sized run was started with, for the cost gate to read."""
+    path = run_dir / PILOT_ESTIMATE_FILE
+    partial = path.with_name(path.name + ".partial")
+    partial.write_text(json.dumps(dict(estimate), indent=2, ensure_ascii=False) + "\n", "utf-8")
+    partial.replace(path)
+
+
 def saved_estimate(run_dirs: Sequence[Path]) -> float:
-    """The estimate printed before the run started: each run directory's `total_usd`, summed."""
+    """The estimate printed before the pilot started: each run directory's `total_usd`, summed."""
     total = 0.0
     for run_dir in run_dirs:
-        path = run_dir / ESTIMATE_FILE
+        path = run_dir / PILOT_ESTIMATE_FILE
         if not path.exists():
             raise FileNotFoundError(f"{path} is missing; pass --estimate-usd")
         total += float(json.loads(path.read_text(encoding="utf-8"))["total_usd"])
     return total
 
 
+def load_pilot(run_dirs: Sequence[Path], case_order: Sequence[str]) -> tuple[Run, int]:
+    """The traces of the first `PILOT_CASES` cases as a run, and how many traces were left out."""
+    pilot_cases = set(case_order[:PILOT_CASES])
+    traces = [trace for run_dir in run_dirs for trace in read_traces(run_dir)]
+    kept = [trace for trace in traces if trace.case_id in pilot_cases]
+    return make_run(kept, case_order), len(traces) - len(kept)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m backread_exp.gates", description=__doc__)
     parser.add_argument("--pilot", nargs="+", type=Path, required=True, help="pilot run dirs")
     parser.add_argument(
-        "--estimate-usd", type=float, help=f"overrides the run directories' {ESTIMATE_FILE}"
+        "--estimate-usd", type=float, help=f"overrides the run directories' {PILOT_ESTIMATE_FILE}"
     )
     parser.add_argument("--out", type=Path, default=Path("results/pilot-gates.json"))
     args = parser.parse_args(argv)
@@ -282,11 +307,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     except HarnessMismatchError as error:
         raise SystemExit(f"pilot gates: {error}") from None
     estimate = args.estimate_usd if args.estimate_usd is not None else saved_estimate(args.pilot)
-    run = load_run(args.pilot, manifest_case_order())
+    run, left_out = load_pilot(args.pilot, manifest_case_order())
     gates = pilot_gates(run, estimate, harness, pilot_questions())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(gates, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pilot gates: {'pass' if gates['pass'] else 'FAIL'}")
+    if left_out:
+        print(f"  left out {left_out:,} traces of cases after the first {PILOT_CASES}")
     print(f"  pilot run: {'pass' if gates['pilot']['pass'] else 'FAIL'}")
     for name, gate in gates["gates"].items():
         print(f"  {name}: {'pass' if gate['pass'] else 'FAIL'}")

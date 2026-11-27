@@ -1,0 +1,91 @@
+{
+  "model": "claude-haiku-5-5",
+  "counter": "token-counting endpoint",
+  "questions": 666,
+  "total_usd": 0.9757692,
+  "total": {
+    "requests": 999,
+    "input": 2950533,
+    "cache_write": 893706,
+    "cache_read": 7456749,
+    "output": 225330,
+    "usd": 0.9757692
+  },
+  "by_arm": {
+    "floor": {
+      "questions": 111,
+      "requests": 111,
+      "input": 58006,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 7770,
+      "usd": 0.009685599999999999
+    },
+    "summary": {
+      "questions": 111,
+      "requests": 111,
+      "input": 244094,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 17760,
+      "usd": 0.033289400000000004
+    },
+    "summary-big": {
+      "questions": 111,
+      "requests": 111,
+      "input": 775774,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 28860,
+      "usd": 0.0920074
+    },
+    "search": {
+      "questions": 111,
+      "requests": 222,
+      "input": 671782,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 55500,
+      "usd": 0.0949282
+    },
+    "search-nudged": {
+      "questions": 111,
+      "requests": 333,
+      "input": 1142871,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 73260,
+      "usd": 0.1509171
+    },
+    "ceiling": {
+      "questions": 111,
+      "requests": 111,
+      "input": 58006,
+      "cache_write": 893706,
+      "cache_read": 7456749,
+      "output": 42180,
+      "usd": 0.5949415
+    }
+  },
+  "long_prompts": [
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-27718baeca50600b",
+      "cycle": 4,
+      "tokens": 98076
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-600e64339fa1c0b3",
+      "cycle": 4,
+      "tokens": 103453
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-24abb600bfb308a0",
+      "cycle": 4,
+      "tokens": 100020
+    }
+  ],
+  "assumed_memories": 0
+}

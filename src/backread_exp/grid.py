@@ -11,6 +11,10 @@ run also refuses to start while any memory it needs is missing. `--model fake` r
 against `AnsweringFake`, priced as Haiku so its dollars can be read against an estimate, with
 placeholder text for any memory not produced yet; it makes no paid call, writes no ledger, and
 keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
+
+Each start saves the whole run's estimate as `estimate.json`. A start of at most
+`gates.PILOT_CASES` cases also saves it as `pilot-estimate.json`, which the pilot's cost gate
+reads, so a full run that resumes the pilot's run directory leaves the pilot's estimate alone.
 """
 
 import argparse
@@ -44,7 +48,7 @@ from backread_exp.estimate import (
     estimate_run,
     format_estimate,
 )
-from backread_exp.gates import harness_hash
+from backread_exp.gates import PILOT_CASES, harness_hash, save_pilot_estimate
 from backread_exp.memories import estimate_memories
 from backread_exp.memories import todo as memory_todo
 from backread_exp.model import AnsweringFake, AnthropicModel, Effort, Model
@@ -236,6 +240,8 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
         whole = estimate(items)
         say(format_estimate(f"Estimate for the whole run, {len(items):,} questions", whole))
         write_estimate(run_dir, whole.to_json())
+        if spec.cases <= PILOT_CASES:  # kept for the cost gate once a full run resumes this run
+            save_pilot_estimate(run_dir, whole.to_json())
         left = estimate(todo) if len(todo) < len(items) else whole
         if left is not whole:
             say(f"Still to run: {len(todo):,} questions, about ${left.total.usd:.2f}.")
