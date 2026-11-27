@@ -279,13 +279,15 @@ def test_a_question_the_cases_lack_is_refused() -> None:
 
 def test_picks_are_checked(tmp_path: Path) -> None:
     path = tmp_path / "picks.json"
-    path.write_text(json.dumps([{"pattern": "rescued", "trace": "r/t:1", "why": "It shows."}]))
-    assert read_picks(path) == [Pick("rescued", "r/t:1", "It shows.")]
-    good = {"pattern": "rescued", "trace": "r/t:1", "why": "x"}
+    good = {"pattern": "rescued", "trace": "r/t:1", "picked": "First.", "why": "It shows."}
+    path.write_text(json.dumps([good]))
+    assert read_picks(path) == [Pick("rescued", "r/t:1", "First.", "It shows.")]
     for bad in (
-        [{"pattern": "lucky", "trace": "r/t:1", "why": "x"}],
-        [{"pattern": "rescued", "trace": "r/t:1", "why": " "}],
-        [{"pattern": "rescued", "trace": "r/t:1"}],
+        [{**good, "pattern": "lucky"}],
+        [{**good, "why": " "}],
+        [{**good, "picked": ""}],
+        [{"pattern": "rescued", "trace": "r/t:1", "why": "x"}],
+        [{**good, "extra": "x"}],
         [good, {**good, "trace": "r/t:2"}],
         {"rescued": good},
     ):
@@ -297,20 +299,21 @@ def test_picks_are_checked(tmp_path: Path) -> None:
 def test_a_pick_must_still_fit_its_pattern(tmp_path: Path) -> None:
     run = main_run(gallery.locate([rescued_run(tmp_path)]), [case(VALUE)], [CASE])
     ref = "main-fake/traces.jsonl.gz:3"
-    assert resolve(Pick("rescued", ref, "x"), run).focus.ref == ref
+    assert resolve(Pick("rescued", ref, "x", "x"), run).focus.ref == ref
     with pytest.raises(RunError, match="does not fit the decoy pattern"):
-        resolve(Pick("decoy", ref, "x"), run)
+        resolve(Pick("decoy", ref, "x", "x"), run)
     with pytest.raises(RunError, match="no trace"):
-        resolve(Pick("rescued", "main-fake/traces.jsonl.gz:9", "x"), run)
+        resolve(Pick("rescued", "main-fake/traces.jsonl.gz:9", "x", "x"), run)
     with pytest.raises(RunError, match="does not fit"):  # the compared trace isn't the focus
-        resolve(Pick("rescued", "main-fake/traces.jsonl.gz:2", "x"), run)
+        resolve(Pick("rescued", "main-fake/traces.jsonl.gz:2", "x", "x"), run)
 
 
 def test_an_entry_shows_everything_and_links_each_trace_line(tmp_path: Path) -> None:
     runs, out = tmp_path / "runs", tmp_path / "results"
     out.mkdir()
     run = main_run(gallery.locate([rescued_run(runs)]), [case(VALUE)], [CASE])
-    text = render([Pick("rescued", "main-fake/traces.jsonl.gz:3", "It came back.")], run, out)
+    pick = Pick("rescued", "main-fake/traces.jsonl.gz:3", "The first.", "It came back.")
+    text = render([pick], run, out)
     for name in gallery.PATTERNS:
         assert f"- **{name}**: {gallery.RULES[name]}" in text
     assert "### Search rescued the answer" in text
@@ -324,14 +327,17 @@ def test_an_entry_shows_everything_and_links_each_trace_line(tmp_path: Path) -> 
     assert "**`search` answered** INC-44681: right." in text
     assert "**`summary` answered** NOT_STATED: wrong, said not stated." in text
     assert "**Correct answer.** INC-44681" in text
-    assert "**Why it matters.** It came back." in text
+    assert "**How it was picked.** The first.\n\n**Why it matters.** It came back." in text
 
 
 def test_search_results_are_fenced_past_their_backticks(tmp_path: Path) -> None:
     code = format_snippets([("1", "INC-44681\n````python\nx = 1\n````")])
     search = at("search", 1.0, results=(code,))
     entry = gallery.render_entry(
-        Candidate("rescued", VALUE, search, (at("summary", 0.0),)), "x", {"0" * 64: ""}, tmp_path
+        Candidate("rescued", VALUE, search, (at("summary", 0.0),)),
+        Pick("rescued", "", "x", "x"),
+        {"0" * 64: ""},
+        tmp_path,
     )
     assert entry.count("`````text") == entry.count("`````") == 1
 
@@ -372,7 +378,9 @@ def test_the_gallery_is_written_only_with_a_picks_file(tmp_path: Path) -> None:
     out.mkdir()
     main = [rescued_run(runs)]
     assert gallery.write_gallery(main, out) == []
-    picks = [{"pattern": "rescued", "trace": "main-fake/traces.jsonl.gz:3", "why": "x."}]
+    picks = [
+        {"pattern": "rescued", "trace": "main-fake/traces.jsonl.gz:3", "picked": "x.", "why": "x."}
+    ]
     (out / gallery.PICKS).write_text(json.dumps(picks))
     assert gallery.write_gallery(main, out) == [out / gallery.GALLERY]
     assert "### Search rescued the answer" in (out / gallery.GALLERY).read_text()

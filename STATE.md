@@ -17,6 +17,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Recently Done
 
+- The five gallery picks, one per pattern, each the first candidate to meet a stated condition, rendered in `results/gallery.md`; picks now carry a `picked` sentence beside `why` ([gallery](docs/gallery.md#the-five-picks)) (#26)
 - Second-model run on `claude-sonnet-5-5` at effort `high`: all 48 cases, 384 questions in each of `summary`, `summary-big`, `search` and `search-nudged`, every answer usable. A 2-case check came in at 0.94x its estimate, so it ran at full size; $21.41 spent against $21.09 printed before it (1.02x) ([second-model run](docs/second-model-run.md)) (#24)
 - Main run on `claude-haiku-5-5`: all six arms on the 45 cases after the pilot's (10,146 questions), $12.43 against a $12.44 estimate, at least 99.9% usable answers in every arm; then a second `summary` run on all 48 cases under `summary-rerun-claude-haiku-5-5`, $0.55, flip rate 2.5% ([main run](docs/main-run.md)) (#23)
 - Memories for all 48 cases at both budgets: the 45 cases after the pilot's, 450 compactor calls, $2.76 spent against a $2.69 estimate; 1,024 memories average 1,016 tokens and 4,096 memories 3,984 ([compaction notes](docs/compaction-notes.md)) (#22)
@@ -54,7 +55,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. `REPORT.md`, with `make report` filling its generated blocks and a CI check that they're current (#25, #27), and the five gallery picks (#26)
+1. `REPORT.md`, with `make report` filling its generated blocks and a CI check that they're current (#25, #27)
 2. Set the hook's sentence from the search arm the report names (#32)
 3. README with the finding and the chart (#34), then the pre-publication check (#35)
 
