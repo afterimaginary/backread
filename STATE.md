@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Main run on `claude-haiku-5-5`: all six arms on the 45 cases after the pilot's (10,146 questions), $12.43 against a $12.44 estimate, at least 99.9% usable answers in every arm; then a second `summary` run on all 48 cases under `summary-rerun-claude-haiku-5-5`, $0.55, flip rate 2.5% ([main run](docs/main-run.md)) (#23)
 - Memories for all 48 cases at both budgets: the 45 cases after the pilot's, 450 compactor calls, $2.76 spent against a $2.69 estimate; 1,024 memories average 1,016 tokens and 4,096 memories 3,984 ([compaction notes](docs/compaction-notes.md)) (#22)
 - The pilot's estimate survives the full run: `run` keeps a pilot-sized start's estimate in `pilot-estimate.json`, which the cost gate reads, and the gates count only the pilot's 3 cases, so recomputing `results/pilot-gates.json` after the full run resumes the pilot's directory gives the same file (PLAN.md, Deviations) (#88)
 - Full run sized: the estimator recalibrated from the pilot's traces and a $2.40 Sonnet sample, projected core grid $37.09, so both runs keep all 48 cases, and the second model moves to effort `high` (PLAN.md, Deviations; [sizing](docs/pilot.md#sizing-the-full-run)) (#21)
@@ -62,4 +63,3 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Notes
 
 - Every paid run prints its estimate first and stops at its hard cap; a project-wide ledger stops at 100 US dollars.
-- The full run's cap must allow for $0.905 of the superseded pilot's spend already in the ledger under `main-claude-haiku-5-5` ([pilot](docs/pilot.md#before-the-full-run)).

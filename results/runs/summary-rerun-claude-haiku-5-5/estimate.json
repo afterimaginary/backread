@@ -1,0 +1,28 @@
+{
+  "model": "claude-haiku-5-5",
+  "counter": "token-counting endpoint",
+  "assumptions": "the pilot (claude-haiku-5-5, high, 111 questions per arm)",
+  "questions": 1802,
+  "total_usd": 0.5544796000000001,
+  "total": {
+    "requests": 1802.0,
+    "input": 3977056.0,
+    "cache_write": 0.0,
+    "cache_read": 0.0,
+    "output": 313548.0,
+    "usd": 0.5544796000000001
+  },
+  "by_arm": {
+    "summary": {
+      "questions": 1802,
+      "requests": 1802.0,
+      "input": 3977056.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 313548.0,
+      "usd": 0.5544796000000001
+    }
+  },
+  "long_prompts": [],
+  "assumed_memories": 0
+}
