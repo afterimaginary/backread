@@ -20,7 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Full history with tags, so the PLAN.md freeze check can find the plan-frozen tag.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
       # CompactBench's case generator needs tiktoken's cl100k_base file; download it once.
