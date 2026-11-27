@@ -31,9 +31,10 @@ build-backend = "hatchling.build"
 packages = ["src/backread"]
 
 [tool.hatch.build.targets.sdist]
-# The source distribution builds that wheel: the tool's source and the tests, plus the readme
-# and licence files hatchling always adds. results/, data/ and the experiment stay in the repo.
-only-include = ["src/backread", "tests", "NOTICE", "LICENSES"]
+# The source distribution builds that wheel: the tool's source and the tests. Hatchling adds
+# pyproject.toml, the readme and LICENSE/NOTICE itself; LICENSES/ only comes in when listed.
+# results/, data/ and the experiment stay in the repo.
+only-include = ["src/backread", "tests", "LICENSES"]
 
 [tool.ruff]
 line-length = 100
