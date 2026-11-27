@@ -58,8 +58,34 @@ def test_tokenizer_also_indexes_parts_of_compound_tokens() -> None:
     assert {"auth-service", "auth", "service", "inc-4412", "inc", "4412", "12500"} <= set(tokens)
 
 
+@pytest.mark.parametrize(
+    ("text", "inner"),
+    [
+        ("Deadline 2026-03-01T17:00Z sharp", "2026-03-01"),
+        ("INC-4412's owner", "inc-4412"),
+        ("The team\u2019s plan", "team"),
+        ("Edit src/app.py first", "app.py"),
+        ("Ship v2.4.0-rc1 today", "v2.4.0"),
+        ("Mail ops@example.com", "example.com"),
+    ],
+)
+def test_tokenizer_indexes_identifiers_inside_longer_tokens(text: str, inner: str) -> None:
+    assert inner in tokenize(text)
+
+
+def test_tokenizer_keeps_words_that_are_meaningful_in_uppercase() -> None:
+    assert tokenize("US budget, IT team, Will said") == [
+        "us",
+        "budget",
+        "it",
+        "team",
+        "will",
+        "said",
+    ]
+
+
 def test_tokenizer_drops_stopwords_and_punctuation() -> None:
-    assert tokenize("What is the owner of it?") == ["owner"]
+    assert tokenize("What is the owner of this?") == ["owner"]
     assert tokenize(" ... !!! ") == []
 
 
@@ -134,6 +160,10 @@ def test_ranking_prefers_shorter_chunks_with_the_same_matches() -> None:
         ("v2.4.0", "v2.4.0", "v2.4.1"),
         ("$12,500", "$12,500", "$12,000"),
         ("2026-03-01", "2026-03-01", "2026-03-02"),
+        ("2026-03-01", "2026-03-01T17:00Z", "2026-03-02T17:00Z"),
+        ("INC-4412", "INC-4412's", "INC-4413's"),
+        ("app.py", "src/app.py", "src/app_py.txt"),
+        ("v2.4.0", "v2.4.0-rc1", "v2.4.1-rc1"),
     ],
 )
 def test_identifiers_match_exactly_over_near_misses(query: str, wanted: str, decoy: str) -> None:
@@ -164,13 +194,23 @@ def test_snippets_are_centred_on_the_matching_terms() -> None:
     assert all(word in text for word in hit.text.strip(ELLIPSIS).split())
 
 
+def test_snippets_cut_at_line_breaks_too() -> None:
+    lines = [f"line{n:03d}" for n in range(300)]
+    lines[150] = "target"
+    text = "\n".join(lines)
+    index = Index([("t1", text)], chunk_chars=len(text))
+    [hit] = index.search("target", snippet_chars=60)
+    assert "target" in hit.text
+    assert all(word in lines for word in hit.text.strip(ELLIPSIS).split())
+
+
 def test_a_short_chunk_is_its_own_snippet() -> None:
     index = Index([("t1", "Ship the hotfix on Friday.")])
     [hit] = index.search("hotfix")
     assert hit.text == "Ship the hotfix on Friday."
 
 
-@pytest.mark.parametrize("snippet_chars", [3, 10, 50, 120, 500])
+@pytest.mark.parametrize("snippet_chars", [20, 50, 120, 500])
 def test_every_snippet_respects_the_per_snippet_cap(snippet_chars: int) -> None:
     records = [(f"t{i}", FILLER * 5 + f"marker {i} " + FILLER * 5) for i in range(5)]
     hits = Index(records).search("marker timeline", k=5, snippet_chars=snippet_chars)
@@ -178,7 +218,7 @@ def test_every_snippet_respects_the_per_snippet_cap(snippet_chars: int) -> None:
     assert all(len(hit.text) <= snippet_chars for hit in hits)
 
 
-@pytest.mark.parametrize("total_chars", [1, 100, 700, 1600])
+@pytest.mark.parametrize("total_chars", [20, 100, 700, 1600])
 def test_snippets_together_respect_the_total_cap(total_chars: int) -> None:
     records = [(f"t{i}", FILLER * 5 + f"marker {i} " + FILLER * 5) for i in range(5)]
     hits = Index(records).search("marker", k=5, snippet_chars=500, total_chars=total_chars)
@@ -222,9 +262,18 @@ def test_ties_keep_record_order() -> None:
     assert ids(index.search("same words")) == ["b", "a"]
 
 
-def test_invalid_caps_are_rejected() -> None:
+@pytest.mark.parametrize(
+    "caps", [{"snippet_chars": 0}, {"snippet_chars": 19}, {"total_chars": 19}, {"k": -1}]
+)
+def test_invalid_caps_are_rejected(caps: dict[str, int]) -> None:
     with pytest.raises(ValueError):
-        Index([]).search("x", snippet_chars=0)
+        Index([]).search("x", **caps)
+
+
+def test_a_snippet_too_small_for_the_remaining_total_is_left_out() -> None:
+    records = [(f"t{i}", FILLER * 5 + f"marker {i} " + FILLER * 5) for i in range(3)]
+    hits = Index(records).search("marker", snippet_chars=490, total_chars=500)
+    assert len(hits) == 1
 
 
 def make_conversation(tokens: int) -> list[tuple[str, str]]:

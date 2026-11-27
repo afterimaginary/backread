@@ -21,6 +21,10 @@ CHUNK_CHARS = 800
 ELLIPSIS = "…"
 """Marks a snippet cut from the middle of its chunk. Counts toward the snippet's cap."""
 
+MIN_SNIPPET_CHARS = 20
+"""The smallest snippet worth returning. Smaller caps are rejected, and a snippet whose share
+of the total cap would be smaller is left out."""
+
 # BM25 parameters, at their usual values.
 K1 = 1.5
 B = 0.75
@@ -28,33 +32,47 @@ B = 0.75
 # A token is a number with thousands separators (`12,500`, `$12,500.00`), or a run of word
 # characters joined by internal punctuation, so identifiers, versions, dates, paths and
 # addresses stay whole: `INC-4412`, `v2.4.0`, `2026-03-01`, `src/app.py`, `ops@example.com`.
-# A leading `$` is kept so money doesn't collide with plain numbers.
+# Thousands separators are dropped and a leading `$` is kept, so `$12,500` is the term
+# `$12500`, distinct from the plain number `12500` (which is still indexed as its part).
 TOKEN = re.compile(r"\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?|\$?\w+(?:[-./:@'\u2019]\w+)*")
+
+# A trailing possessive, dropped so `INC-4412's` is also indexed as `INC-4412`.
+POSSESSIVE = re.compile(r"['\u2019]s$")
+
+# Where a joined token holds smaller identifiers: path, port and address separators, the `T`
+# of an ISO timestamp, and a suffix after a version. `2026-03-01T17:00Z` is also indexed as
+# `2026-03-01`, `src/app.py` as `app.py`, and `v2.4.0-rc1` as `v2.4.0`.
+SEGMENT_BREAK = re.compile(r"[/:@]|(?<=\d)t(?=\d)|(?<=\d)-(?=[a-z])")
 
 # A compound token is also indexed under its parts, so `auth service` still finds
 # `auth-service`. Parts shorter than this are dropped as noise (the `4` and `0` of `v2.4.0`).
 PART = re.compile(r"[^\W_]+")
 MIN_PART_CHARS = 2
 
+WHITESPACE = re.compile(r"\s")
+
+# Common English function words. Words that are often meaningful in uppercase or as names
+# (`IT`, `US`, `Will`) are left out, because matching is case-insensitive.
 STOPWORDS = frozenset(
-    re.findall(
-        r"\w+",
-        """
-        a an and are as at be but by did do does for from had has have he her his i if in is it
-        its me my no not of on or our she so than that the their them then there these they this
-        to too us was we were what when where which who why will with would you your
-        """,
-    )
+    """
+    a an and are as at be but by did do does for from had has have he her his i if in is
+    its me my no not of on or our she so than that the their them then there these they this
+    to too was we were what when where which who why with would you your
+    """.split()  # noqa: SIM905
 )
 
 
 def terms(token: str) -> list[str]:
-    """The index terms for one token: the whole token, lowercased, then its parts."""
+    """The index terms for one token: the whole token, lowercased, then the smaller
+    identifiers inside it, then its alphanumeric parts."""
     whole = token.lower().replace(",", "")
     if whole in STOPWORDS:
         return []
-    parts = [p for p in PART.findall(whole) if len(p) >= MIN_PART_CHARS and p != whole]
-    return [whole, *(p for p in dict.fromkeys(parts) if p not in STOPWORDS)]
+    base = POSSESSIVE.sub("", whole)
+    segments = [s for s in SEGMENT_BREAK.split(base) if len(s) >= MIN_PART_CHARS]
+    parts = [p for p in PART.findall(base) if len(p) >= MIN_PART_CHARS]
+    found = dict.fromkeys([whole, base, *segments, *parts])
+    return [whole, *(t for t in found if t and t != whole and t not in STOPWORDS)]
 
 
 def tokenize(text: str) -> list[str]:
@@ -138,7 +156,11 @@ class Index:
         return len(self._chunks)
 
     def chunk(self, handle: str) -> Chunk:
-        """The chunk a snippet's handle points to. Raises `KeyError` for an unknown handle."""
+        """The chunk a snippet's handle points to. Raises `KeyError` for an unknown handle.
+
+        The index keeps chunks, not whole records: a caller that shows a full record keeps its
+        own records and looks one up by `chunk.record_id`.
+        """
         return self._by_handle[handle]
 
     def idf(self, term: str) -> float:
@@ -155,8 +177,8 @@ class Index:
         `total_chars`; when the total runs short, the last snippets are cut shorter or left
         out. An empty query, a query of only stopwords, or an empty index returns no snippets.
         """
-        if k < 0 or snippet_chars < 1 or total_chars < 1:
-            raise ValueError("k must be at least 0 and both caps at least 1")
+        if k < 0 or min(snippet_chars, total_chars) < MIN_SNIPPET_CHARS:
+            raise ValueError(f"k must be at least 0 and both caps at least {MIN_SNIPPET_CHARS}")
         weights = {term: self.idf(term) for term in dict.fromkeys(tokenize(query))}
         scores: dict[int, float] = {}
         for term, weight in weights.items():
@@ -170,7 +192,7 @@ class Index:
         remaining = total_chars
         for position, score in ranked:
             budget = min(snippet_chars, remaining)
-            if budget < len(ELLIPSIS) * 2 + 1:
+            if budget < MIN_SNIPPET_CHARS:
                 break
             chunk = self._chunks[position]
             text = cut_snippet(chunk.text, weights, budget)
@@ -214,10 +236,10 @@ def cut_snippet(text: str, weights: dict[str, float], budget: int) -> str:
     start = max(0, end - inner)
     # Trim partial words at each cut end, but never into the matched span.
     if start > 0:
-        space = text.find(" ", start, lo)
-        start = space + 1 if space != -1 else start
+        space = WHITESPACE.search(text, start, lo)
+        start = space.end() if space else start
     if end < len(text):
-        space = text.rfind(" ", hi, end)
-        end = space if space != -1 else end
+        space = next((i for i in range(end - 1, hi - 1, -1) if text[i].isspace()), None)
+        end = space if space is not None else end
     body = text[start:end].strip()
     return (ELLIPSIS if start > 0 else "") + body + (ELLIPSIS if end < len(text) else "")
