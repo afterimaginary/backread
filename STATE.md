@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Memories at both budgets for the 3 pilot cases, $0.18 spent, 1.6x the estimate ([compaction notes](docs/compaction-notes.md)) (#19)
 - `make offline` runs memories, runs, tables and charts on 2 cases with fake models, `make report` regenerates tables and charts from saved runs, and `make test` includes the offline run (#18)
 - The PLAN.md freeze check fails closed: a missing or moved `plan-frozen` tag fails it (#46)
 - The main chart and six supporting charts from `summary.json`, SVG and PNG, light and dark ([charts](docs/charts.md)) (#17)
