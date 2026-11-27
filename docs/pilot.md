@@ -6,8 +6,9 @@ The pilot ran all six arms on the main question set for the first 3 cases in cas
 | --- | --- |
 | Run | `results/runs/main-claude-haiku-5-5`, from commit `41ca53b` |
 | Estimate printed before the run | $0.976 |
-| Run cap | $1.47 (1.5x the estimate) for this run's own spend; see [the interruption](#the-run-was-interrupted-once) |
-| Measured | $0.804 |
+| Run cap | $1.47 (1.5x the estimate, rounded up) for this run's own spend; see [the interruption](#the-run-was-interrupted-once) |
+| Measured (the cost gate: sum of the traces) | $0.804 |
+| Billed (the ledger) | $0.805 |
 
 ## Gates
 
@@ -50,11 +51,11 @@ Prompts match closely in the arms without search. The search arms send fewer req
 
 ### `ceiling` started with a warm cache
 
-This run started about two minutes after the [superseded first pilot](#superseded-first-pilot) finished. Seven of its twelve cached prefixes (case, cycle and answer schema) were still in the cache from that run. Their first requests read the cache instead of writing it, which is why cache writes per question are 3,619 here against 8,093 in the first pilot. Had those seven been written, the run would have cost about $0.105 more: $0.909, 0.93x the estimate, still inside the gate.
+This run started 77 seconds after the [superseded first pilot](#superseded-first-pilot) finished. Seven of its twelve cached prefixes (case, cycle and answer schema) were still in the cache from that run. Their first requests read the cache instead of writing it, which is why cache writes per question are 3,619 here against 8,093 in the first pilot. Had those seven been written, the run would have cost about $0.105 more: $0.909, 0.93x the estimate, still inside the gate.
 
 ### The run was interrupted once
 
-The run cap counts every ledger entry under the run id. The superseded first pilot had used the same id, `main-claude-haiku-5-5`, and its $0.905 counted against this run's $1.47 cap. So the run stopped after 495 of 666 questions, having spent $0.456 itself. It was resumed within a minute with `--max-usd 2.37`, the first pilot's $0.905 plus this run's $1.47, so its own spend was still capped at 1.5x the estimate. The resume finished the remaining 171 questions for $0.349. Every `ceiling` request after the resume still read the cache, and the caching gate covers both parts. The resume rewrote `estimate.json` with the same whole-run estimate, $0.976. The run's commit is recorded as `41ca53b…-dirty` because the checkout held this run's results (the ledger and the moved first pilot), not code changes.
+The run cap counts every ledger entry under the run id. The superseded first pilot had used the same id, `main-claude-haiku-5-5`, and its $0.905 counted against this run's $1.47 cap. So the run stopped after 495 of 666 questions, having spent $0.456 itself. That includes two requests that were in flight when it stopped and left no trace, $0.0006 together. Their questions were asked again after the resume, which is why billed spend ($0.805) is a little above the traces' sum ($0.804). It was resumed within a minute with `--max-usd 2.37`, the first pilot's $0.905 plus this run's $1.47, so its own spend was still capped at 1.5x the estimate. The resume finished the remaining 171 questions for $0.349. Four `ceiling` requests after the resume wrote the cache, for case …b308a0, cycles 0 and 4, both schemas. Each was the first request of its prefix. Every later request read it, and the caching gate covers both parts. The resume rewrote `estimate.json` with the same whole-run estimate, $0.976. The run's commit is recorded as `41ca53b…-dirty` because the ledger had uncommitted entries, not because of code changes.
 
 ## `summary` against CompactBench
 
@@ -82,3 +83,8 @@ The first pilot (`results/runs/pilot-1-69c269f`, with its own [`pilot-gates.json
 | total | $0.905 | $0.976 | 0.93 | |
 
 `summary` in the first pilot scored 0.682 at cycle 0 and 0.315 at cycle 4.
+
+## Before the full run
+
+- **Run id spend.** The ledger holds $1.709 under `main-claude-haiku-5-5`, and $0.905 of that is the superseded first pilot's. The run cap counts all of it. A full run that resumes this run id with `--max-usd` set to 1.5x its estimate will stop early unless the cap includes that $0.905.
+- **The first pilot's traces share the run id.** The traces in `results/runs/pilot-1-69c269f` still carry `run_id: main-claude-haiku-5-5`. Reports find runs by directory name (`main-*`), so they leave it out. Loading both directories as one run fails with duplicate traces.

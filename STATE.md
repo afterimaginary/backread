@@ -56,3 +56,4 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Notes
 
 - Every paid run prints its estimate first and stops at its hard cap; a project-wide ledger stops at 100 US dollars.
+- The full run's cap must allow for $0.905 of the superseded pilot's spend already in the ledger under `main-claude-haiku-5-5` ([pilot](docs/pilot.md#before-the-full-run)).
