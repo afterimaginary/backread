@@ -21,7 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from backread_exp import readme
+from backread_exp import gallery, readme
 from backread_exp.cost import Ledger
 from backread_exp.report import LEDGER
 
@@ -72,9 +72,10 @@ def main() -> int:
     print("check_report: the generated files match the saved runs")
     summary = json.loads((ROOT / "results" / "summary.json").read_text(encoding="utf-8"))
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    if stale := readme.problems(text, summary, Ledger(LEDGER).entries()):
+    picks = len(gallery.read_picks(ROOT / "results" / gallery.PICKS))
+    if stale := readme.problems(text, summary, Ledger(LEDGER).entries(), picks):
         print(
-            "check_report: README.md disagrees with results/summary.json or the spend ledger:",
+            "check_report: README.md disagrees with the summary, ledger or gallery picks:",
             file=sys.stderr,
         )
         print("\n".join(f"- README.md {problem}" for problem in stale), file=sys.stderr)

@@ -7,11 +7,12 @@ from typing import Any
 
 import pytest
 
-from backread_exp import readme
+from backread_exp import gallery, readme
 from backread_exp.cost import Ledger, LedgerEntry
 from backread_exp.report import LEDGER
 
 ROOT = Path(__file__).parents[1]
+PICKS = len(gallery.read_picks(ROOT / "results" / gallery.PICKS))
 
 
 @pytest.fixture(scope="module")
@@ -32,7 +33,7 @@ def text() -> str:
 def test_the_committed_readme_matches(
     text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
 ) -> None:
-    assert readme.problems(text, summary, ledger) == []
+    assert readme.problems(text, summary, ledger, PICKS) == []
 
 
 def test_a_moved_score_is_caught(
@@ -40,7 +41,7 @@ def test_a_moved_score_is_caught(
 ) -> None:
     moved = copy.deepcopy(summary)
     moved["main"]["arms"]["search"]["score"]["point"] = 0.79
-    found = readme.problems(text, moved, ledger)
+    found = readme.problems(text, moved, ledger, PICKS)
     assert any("plus search scored 0.79" in p for p in found)
     assert any("search 0.79, search-nudged" in p for p in found)
 
@@ -53,7 +54,7 @@ def test_a_moved_hypothesis_number_is_caught(
     h2["search_rate"]["misled"] = 0.5
     h3 = next(h for h in moved["hypotheses"] if h["hypothesis"] == 3)
     h3["verdict"] = "pass"
-    found = readme.problems(text, moved, ledger)
+    found = readme.problems(text, moved, ledger, PICKS)
     assert any("it searched on 50.0%" in p for p in found)
     assert any("| **pass** | It cost more" in p for p in found)
     assert any("Four hypotheses were fixed" in p and "Four passed." in p for p in found)
@@ -71,7 +72,7 @@ def test_new_spend_is_caught(text: str, summary: dict[str, Any], ledger: list[Le
         output_tokens=1,
         usd=1.0,
     )
-    found = readme.problems(text, summary, [*ledger, extra])
+    found = readme.problems(text, summary, [*ledger, extra], PICKS)
     assert any("for the whole project" in p for p in found)
     assert any("| Calibration and checks |" in p for p in found)
     assert not any("Summaries (" in p for p in found)
@@ -82,9 +83,10 @@ def test_a_comparison_that_no_longer_holds_is_caught(
 ) -> None:
     moved = copy.deepcopy(summary)
     moved["main"]["arms"]["search"]["tokens_per_question"] = 7000.0
-    found = readme.problems(text, moved, ledger)
+    found = readme.problems(text, moved, ledger, PICKS)
     assert found == [
-        "says `search` used fewer tokens per question than `summary-big`, which no longer holds"
+        "says 'used fewer tokens per question than the bigger summary', which the analysis no"
+        " longer bears out"
     ]
 
 
@@ -92,4 +94,26 @@ def test_no_second_model_drops_its_fragments(
     summary: dict[str, Any], ledger: list[LedgerEntry]
 ) -> None:
     alone = {**summary, "second_model": None}
-    assert not any("second-model run" in f for f in readme.expected(alone, ledger))
+    assert not any("second-model run" in f for f in readme.expected(alone, ledger, PICKS))
+
+
+def test_a_reworded_comparison_is_caught(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    reworded = text.replace("`floor` scores zero", "`floor` gets nothing right")
+    found = readme.problems(reworded, summary, ledger, PICKS)
+    assert found == ["expected, word for word: `floor` scores zero"]
+
+
+def test_a_changed_gallery_is_caught(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    found = readme.problems(text, summary, ledger, PICKS + 1)
+    assert found == ["expected, word for word: The [gallery](REPORT.md#gallery) has five more"]
+
+
+def test_a_lost_second_model_is_caught(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    found = readme.problems(text, {**summary, "second_model": None}, ledger, PICKS)
+    assert found == ["mentions a second-model run, but the summary has no second model"]

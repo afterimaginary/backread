@@ -3,21 +3,23 @@
 The README restates the report's headline numbers inside its own prose, where REPORT.md's
 generated blocks can't go without changing how it reads. So instead of rewriting it, this
 module rebuilds each sentence or table row that holds a number from `summary.json` and the
-ledger, and `problems` names every one the README no longer contains word for word. It also
-checks the comparisons the README states in words ("used fewer tokens per question", "`search`
-is cheapest"). `scripts/check_report.py` runs it after `make report`, so a re-analysis that
-moves a number fails `make verify` until the README says the same.
+ledger, and `problems` names every one the README no longer contains word for word. The
+comparisons the README states in words ("used fewer tokens per question", "`search` is
+cheapest") are checked the same way: each phrase must still be in the README, and the analysis
+must still bear it out. `scripts/check_report.py` runs it after `make report`, so a re-analysis
+that moves a number fails `make verify` until the README says the same.
 
-Not checked here: the search caps and summary budgets (harness constants, not results), the
-estimates in "Rerun it" (from `estimate`, not the saved runs), the trace excerpt (a trimmed copy
-of the gallery's first pick), and the by-cycle sentence, which says "about the same" and "well
-ahead" without a number.
+Not checked here: the search caps, summary budgets, compaction count and spend cap (constants,
+not results), the estimates in "Rerun it" (from `estimate`, not the saved runs), the trace
+excerpt (a trimmed copy of the gallery's first pick), and the sentences that judge without a
+number: the by-cycle one ("about the same", "well ahead") and the second model's "same shape of
+result".
 """
 
 from collections.abc import Sequence
 from typing import Any
 
-from backread_exp.analyze import fmt_num, fmt_pct
+from backread_exp.analyze import ARMS, fmt_num, fmt_pct
 from backread_exp.cost import LedgerEntry
 from backread_exp.document import MAIN_SPEND, OTHER_SPEND, SPEND_PARTS, spend_parts
 
@@ -43,8 +45,11 @@ def _usd(entries: Sequence[LedgerEntry]) -> str:
     return f"${sum(e.usd for e in entries):.2f}"
 
 
-def expected(summary: dict[str, Any], ledger: Sequence[LedgerEntry]) -> list[str]:
-    """Every fragment of the README that holds a number, as the analysis and ledger give it."""
+def expected(
+    summary: dict[str, Any], ledger: Sequence[LedgerEntry], gallery_picks: int
+) -> list[str]:
+    """Every fragment of the README that holds a number, as the analysis, the ledger and the
+    number of gallery picks give it."""
     main = summary["main"]
     arms: dict[str, Any] = main["arms"]
     model = main["model"]
@@ -91,8 +96,9 @@ def expected(summary: dict[str, Any], ledger: Sequence[LedgerEntry]) -> list[str
         f"| `{model}` grid: main run with pilot, plus a second `summary` run |"
         f" {_usd(parts[MAIN_SPEND] + parts[labels['summary-rerun-']])} |",
         f"| {OTHER_SPEND} | {_usd(parts[OTHER_SPEND])} |",
-        "| " + " | ".join(f"`{arm}`" for arm in arms) + " |",
-        "| " + " | ".join(_per_thousand(a["usd_per_correct"]) for a in arms.values()) + " |",
+        "| " + " | ".join(f"`{arm}`" for arm in ARMS) + " |",
+        "| " + " | ".join(_per_thousand(arms[arm]["usd_per_correct"]) for arm in ARMS) + " |",
+        f"The [gallery](REPORT.md#gallery) has {_word(gallery_picks - 1).lower()} more",
     ]
     second = summary["second_model"]
     if second is not None:
@@ -103,8 +109,12 @@ def expected(summary: dict[str, Any], ledger: Sequence[LedgerEntry]) -> list[str
     return fragments
 
 
-def _comparisons(summary: dict[str, Any]) -> list[str]:
-    """The README's comparisons in words that the analysis no longer bears out."""
+SECOND_MODEL_MENTION = "second-model run"
+"""How the README names the second-model run, which needs a second model in the summary."""
+
+
+def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
+    """Each comparison the README states in words, by its phrase, and whether it holds."""
     arms: dict[str, Any] = summary["main"]["arms"]
     h3 = next(item for item in summary["hypotheses"] if item["hypothesis"] == 3)
     stale = h3["stale_rate_difference"]
@@ -120,29 +130,35 @@ def _comparisons(summary: dict[str, Any]) -> list[str]:
         return min(among, key=per_correct)
 
     better = [a for a in arms if arms[a]["score"]["point"] > arms["summary"]["score"]["point"]]
-    claims = {
-        "`search` used fewer tokens per question than `summary-big`": tokens("search")
+    return {
+        "used fewer tokens per question than the bigger summary": tokens("search")
         < tokens("summary-big"),
-        "`search` cost less per correct answer than `summary-big`": per_correct("search")
-        < per_correct("summary-big"),
-        "`search-nudged` cost more tokens per question than `search`": tokens("search-nudged")
-        > tokens("search"),
-        "`search-nudged`'s stale-answer rate came out higher than `search`'s": stale["point"] > 0,
-        "that stale-answer difference is within noise": stale["low"] <= 0 <= stale["high"],
+        "and cost less per correct answer.": per_correct("search") < per_correct("summary-big"),
+        "| It cost more (": tokens("search-nudged") > tokens("search"),
+        "came out slightly higher, not lower": stale["point"] > 0,
+        "a difference within noise": stale["low"] <= 0 <= stale["high"],
         "`summary` is cheapest per correct answer": cheapest(list(arms)) == "summary",
         "`floor` scores zero": arms["floor"]["score"]["point"] == 0,
-        "among the arms that score higher than `summary`, `search` is cheapest": bool(better)
+        "Among the arms that score higher, `search` is cheapest.": bool(better)
         and cheapest(better) == "search",
     }
-    return [claim for claim, holds in claims.items() if not holds]
 
 
-def problems(text: str, summary: dict[str, Any], ledger: Sequence[LedgerEntry]) -> list[str]:
-    """Why `text`, the README, disagrees with the analysis and ledger; empty if it doesn't."""
+def problems(
+    text: str, summary: dict[str, Any], ledger: Sequence[LedgerEntry], gallery_picks: int
+) -> list[str]:
+    """Why `text`, the README, disagrees with the analysis, the ledger and the number of gallery
+    picks; empty if it doesn't."""
     found = [
         f"expected, word for word: {fragment}"
-        for fragment in expected(summary, ledger)
+        for fragment in [*expected(summary, ledger, gallery_picks), *comparisons(summary)]
         if fragment not in text
     ]
-    found += [f"says {claim}, which no longer holds" for claim in _comparisons(summary)]
+    found += [
+        f"says {phrase!r}, which the analysis no longer bears out"
+        for phrase, holds in comparisons(summary).items()
+        if phrase in text and not holds
+    ]
+    if summary["second_model"] is None and SECOND_MODEL_MENTION in text:
+        found.append(f"mentions a {SECOND_MODEL_MENTION}, but the summary has no second model")
     return found
