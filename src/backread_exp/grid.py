@@ -6,13 +6,13 @@
 
 A paid `run`, and `estimate --counter api`, refuse to start when the SDK finds no Anthropic API
 credentials. `run` prints its estimate before the first request and refuses to start without
-`--max-usd`,
-which caps the run's spend over every attempt in its run directory: ledger spend under the same
-run id from before the directory was created, by a run since moved aside, isn't counted. A paid
-run also refuses to start while any memory it needs is missing. `--model fake` runs offline
-against `AnsweringFake`, priced as Haiku so its dollars can be read against an estimate, with
-placeholder text for any memory not produced yet; it makes no paid call, writes no ledger, and
-keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
+`--max-usd`, which caps the run's spend over every attempt in its run directory: ledger spend
+under the same run id from before the directory was created, by a run since moved aside, isn't
+counted. A paid run also refuses to start while any memory it needs is missing. `--model fake`
+runs offline against `AnsweringFake`, priced as Haiku so its dollars can be read against an
+estimate, with placeholder text for any memory not produced yet; it makes no paid call, writes no
+ledger, and keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says
+otherwise.
 
 Each start saves the whole run's estimate as `estimate.json`. A start of at most
 `gates.PILOT_CASES` cases also saves it as `pilot-estimate.json`, which the pilot's cost gate
@@ -41,7 +41,6 @@ from backread_exp.cost import (
 )
 from backread_exp.dataset import Case, load_practice
 from backread_exp.estimate import (
-    NO_CREDENTIALS,
     ApiCounter,
     CharCounter,
     RunEstimate,
@@ -202,11 +201,17 @@ def spec_for(
     return RunSpec(model, effort, question_set or default_set, tuple(arms), cases)
 
 
+NO_CREDENTIALS = (
+    "no Anthropic API credentials found; set an API key in the environment or run `ant auth login`"
+)
+
+
 def require_credentials() -> None:
     """Refuse a paid command before it does any work if the SDK finds no credentials, rather
     than let the first request die with the SDK's bare `TypeError`."""
-    if not has_credentials(anthropic.Anthropic()):
-        raise RunError(NO_CREDENTIALS)
+    with anthropic.Anthropic() as client:
+        if not has_credentials(client):
+            raise RunError(NO_CREDENTIALS)
 
 
 def run_command(args: argparse.Namespace, *, say: Say = print) -> None:

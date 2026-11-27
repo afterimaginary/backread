@@ -136,11 +136,6 @@ class ApiCounter:
         return counted.input_tokens
 
 
-NO_CREDENTIALS = (
-    "no Anthropic API credentials found; set an API key in the environment or run `ant auth login`"
-)
-
-
 def has_credentials(client: anthropic.Anthropic) -> bool:
     """Whether the SDK found credentials for `client`, checked without sending anything.
 

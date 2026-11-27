@@ -723,8 +723,8 @@ def test_a_paid_run_without_credentials_stops_before_doing_anything(
 
     for name in ("harness_hash", "check_size", "practice_cases", "read_manifest", "best_counter"):
         monkeypatch.setattr(cli, name, no_work)
-    args = run_args(tmp_path, "--cases", "1", "--max-usd", "1")
-    args[4] = "claude-haiku-5-5"
+    args = ["run", "--arms", "floor", "--model", "claude-haiku-5-5", "--cases", "1"]
+    args += ["--max-usd", "1", "--runs-dir", str(tmp_path)]
     assert main(args) == 1
     assert lines(capsys) == [f"run: {NO_CREDENTIALS_LINE}"]
     assert list(tmp_path.iterdir()) == []
