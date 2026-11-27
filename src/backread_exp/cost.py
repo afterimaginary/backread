@@ -394,10 +394,13 @@ class SpendGuard:
             raise
         every_call = union(committed, shared)
         self._project_spent = spent(every_call)
-        mine = [e for e in every_call if e.run_id == run_id]
-        before = [start is not None and _aware(e.time) < start for e in mine]
-        self._run_spent = spent([e for e, old in zip(mine, before, strict=True) if not old])
-        self._earlier_spent = spent([e for e, old in zip(mine, before, strict=True) if old])
+        own: list[LedgerEntry] = []
+        earlier: list[LedgerEntry] = []
+        for e in every_call:
+            if e.run_id == run_id:
+                (earlier if start is not None and _aware(e.time) < start else own).append(e)
+        self._run_spent = spent(own)
+        self._earlier_spent = spent(earlier)
         self._in_flight: set[PaidCall] = set()
         self._stopped: SpendError | None = None
         self._lock = threading.Lock()
