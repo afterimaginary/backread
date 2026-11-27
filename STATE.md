@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Prices, spend ledger, hard caps (run and project) and the cost estimator (#9)
 - Model interface, scripted fake model and Anthropic client (#8)
 - BM25 search module with capped snippets (#7)
 - How memories are produced: calling CompactBench's compactor directly, with [compaction notes](docs/compaction-notes.md) (#5)
