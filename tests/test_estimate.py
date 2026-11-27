@@ -1,6 +1,7 @@
 """The estimator: per-arm tokens and dollars, caching, searches, long prompts and counters."""
 
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
 import anthropic
@@ -9,7 +10,7 @@ from anthropic.types import MessageParam, ToolParam
 from grid_fixtures import CASES, QUESTIONS_PER_CYCLE, Memories, NoMemories, case, entries
 
 from backread_exp.arms import ARMS, SMALL_BUDGET
-from backread_exp.cost import Assumptions, Tokens, cost_usd
+from backread_exp.cost import PILOT, Tokens, cost_usd
 from backread_exp.estimate import (
     CHARS_PER_TOKEN,
     LONG_PROMPT_TOKENS,
@@ -71,7 +72,7 @@ def test_every_arm_has_a_row_and_the_total_adds_up() -> None:
 
 
 def test_an_arm_without_search_sends_one_request_per_question() -> None:
-    a = Assumptions()
+    a = PILOT
     summary = run_estimate(["summary"]).by_arm["summary"]
     questions = GROUPS * QUESTIONS_PER_CYCLE
     assert summary.estimate.requests == questions
@@ -81,16 +82,27 @@ def test_an_arm_without_search_sends_one_request_per_question() -> None:
     assert summary.estimate.usd == pytest.approx(cost_usd(MODEL, one) * questions)
 
 
-def test_search_arms_resend_the_prompt_once_per_search() -> None:
-    a = Assumptions()
-    estimate = run_estimate(["search", "search-nudged"])
+def test_search_arms_resend_the_prompt_once_per_tool_round() -> None:
+    a = replace(PILOT, tool_rounds={"search": {0: 1, 1: 1}, "search-nudged": {2: 3, 3: 1}})
+    estimate = run_estimate(["search", "search-nudged"], assumptions=a)
     questions = GROUPS * QUESTIONS_PER_CYCLE
-    assert estimate.by_arm["search"].estimate.requests == questions * (a.searches + 1)
+    assert estimate.by_arm["search"].estimate.requests == pytest.approx(questions * 1.5)
     nudged = estimate.by_arm["search-nudged"].estimate
-    assert nudged.requests == questions * (a.searches_nudged + 1)
+    assert nudged.requests == pytest.approx(questions * 3.25)
     output = a.output_per_request["search-nudged"]
-    per_question = sum(1_100 + turn * (output + a.search_result) for turn in range(3))
-    assert nudged.input == per_question * questions
+
+    def loop(rounds: int) -> float:
+        return sum(1_100 + turn * (output + a.search_result) for turn in range(rounds + 1))
+
+    assert nudged.input == pytest.approx((0.75 * loop(2) + 0.25 * loop(3)) * questions)
+    assert nudged.output == pytest.approx(output * 3.25 * questions)
+
+
+def test_the_estimate_uses_the_assumptions_measured_for_the_model_and_effort() -> None:
+    estimate = run_estimate(["summary"])
+    assert estimate.assumptions == PILOT.source
+    assert f"measured in {PILOT.source}" in format_estimate("t", estimate)
+    assert estimate.to_json()["assumptions"] == PILOT.source
 
 
 def test_ceiling_writes_once_per_answer_schema_and_reads_after() -> None:
@@ -113,7 +125,7 @@ def test_a_long_prompt_is_flagged_and_priced_at_the_higher_tier() -> None:
 
 
 def test_missing_memories_are_counted_at_their_budget() -> None:
-    a = Assumptions()
+    a = PILOT
     estimate = run_estimate(["summary", "floor"], memories=NoMemories())
     assert estimate.assumed_memories == GROUPS
     per_question = 1_000 + round(SMALL_BUDGET * a.tokenizer_ratio)
@@ -125,7 +137,8 @@ def test_the_table_has_each_arm_tokens_dollars_and_a_total() -> None:
     text = format_estimate("Estimate", run_estimate(counter=CharCounter()))
     lines = text.splitlines()
     assert "characters" in lines[0]
-    assert lines[1].split() == [
+    assert lines[1] == f"Output and searches as measured in {PILOT.source}."
+    assert lines[2].split() == [
         "arm",
         "questions",
         "requests",
@@ -137,7 +150,7 @@ def test_the_table_has_each_arm_tokens_dollars_and_a_total() -> None:
         "output",
         "usd",
     ]
-    rows = {line.split()[0]: line for line in lines[2:]}
+    rows = {line.split()[0]: line for line in lines[3:]}
     assert set(ARMS) | {"total"} <= set(rows)
     assert all("$" in rows[arm] for arm in [*ARMS, "total"])
 

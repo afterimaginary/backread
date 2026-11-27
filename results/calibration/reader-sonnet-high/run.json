@@ -1,0 +1,9 @@
+{
+  "run_id": "reader-sonnet-high",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "question_set": "second-model",
+  "harness_hash": "1398cda76bb27a34a85d08e2faaa12c4d6dcbbcc47988df8d1d52ae79b2a5d60",
+  "commit": "26c1d661f72f79f030a4a3cb791888db7a413aa9-dirty",
+  "created_at": "2026-11-27T04:13:03+00:00"
+}
