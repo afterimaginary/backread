@@ -497,7 +497,7 @@ def test_a_call_over_its_bound_stops_the_guard(frozen_repo: Path, ledger: Ledger
 def test_a_failed_call_counts_its_worst_case(frozen_repo: Path, ledger: Ledger) -> None:
     """A call that raises may still have been billed, so its worst case stays spent."""
     worst = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
-    guard = SpendGuard("run", max_usd=worst * 1.5, ledger=ledger, repo=frozen_repo)
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with (
         pytest.raises(TimeoutError),
         guard.paid_call(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000),
@@ -507,8 +507,28 @@ def test_a_failed_call_counts_its_worst_case(frozen_repo: Path, ledger: Ledger) 
     assert failed.upper_bound
     assert failed.usd == pytest.approx(worst)
     assert guard.run_spent == pytest.approx(worst)
-    with pytest.raises(SpendCapError):
+
+
+def test_a_billed_failure_stops_the_guard(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with (
+        pytest.raises(TimeoutError),
+        guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000),
+    ):
+        raise TimeoutError("no reply")
+    with pytest.raises(RunStoppedError, match="may have been billed"):
         run_until_refused(guard, 1)
+    assert len(ledger.entries()) == 1
+
+
+def test_an_unbilled_failure_leaves_the_guard_running(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with (
+        pytest.raises(anthropic.APIStatusError),
+        guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000),
+    ):
+        raise status_error(500)
+    assert run_until_refused(guard, 1) == 1
 
 
 def test_a_call_must_be_recorded(frozen_repo: Path, ledger: Ledger) -> None:
@@ -518,13 +538,21 @@ def test_a_call_must_be_recorded(frozen_repo: Path, ledger: Ledger) -> None:
         guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000),
     ):
         pass
+    # An unrecorded call may have been billed, so the guard stops.
+    with pytest.raises(RunStoppedError):
+        run_until_refused(guard, 1)
+    assert [e.upper_bound for e in ledger.entries()] == [True]
+
+
+def test_a_call_is_recorded_once(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with (
         pytest.raises(RuntimeError, match="record a call once"),
         guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000) as call,
     ):
         call.record(Tokens(input=1_000))
         call.record(Tokens(input=1_000))
-    assert [e.upper_bound for e in ledger.entries()] == [True, False]
+    assert [e.upper_bound for e in ledger.entries()] == [False]
 
 
 def test_unpriced_models_are_refused_before_the_call(frozen_repo: Path, ledger: Ledger) -> None:
@@ -954,6 +982,52 @@ def test_a_call_waiting_for_room_does_not_start_once_the_guard_stops(
     # The call in flight landed; the waiting one never reached the model.
     assert inner.calls == 1
     assert len(ledger.entries()) == 1
+
+
+class TimingOutProvider(Provider):
+    """Answers after yielding to the event loop, so calls overlap, but times out on a prompt of
+    "time out". Counts the calls it answers."""
+
+    key = "timing-out"
+
+    def __init__(self) -> None:
+        self.answered = 0
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        for _ in range(3):
+            await asyncio.sleep(0)
+        if request.prompt == "time out":
+            raise anthropic.APITimeoutError(
+                httpx2.Request("POST", "https://api.invalid/v1/messages")
+            )
+        self.answered += 1
+        return CompletionResponse("ok", prompt_tokens=10, completion_tokens=10, model=HAIKU)
+
+
+def test_no_call_starts_after_a_billed_failure_in_a_concurrent_run(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    """Nothing calls `stop`: the failed call stops the guard itself, so the other case's call in
+    flight lands and its next call is refused."""
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    inner = TimingOutProvider()
+    provider = GuardedProvider(inner, guard)
+
+    async def failing_case() -> None:
+        await provider.complete(compactor_request("time out"))
+
+    async def other_case() -> None:
+        await provider.complete(compactor_request())
+        await provider.complete(compactor_request())
+
+    async def run() -> tuple[BaseException | None, BaseException | None]:
+        return await asyncio.gather(failing_case(), other_case(), return_exceptions=True)
+
+    failed, other = asyncio.run(run())
+    assert isinstance(failed, anthropic.APITimeoutError)
+    assert isinstance(other, RunStoppedError)
+    assert inner.answered == 1
+    assert [e.upper_bound for e in ledger.entries()] == [True, False]
 
 
 class FlakyProvider(Provider):

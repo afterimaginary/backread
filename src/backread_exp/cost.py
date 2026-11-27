@@ -18,7 +18,8 @@ exceeded, the request's UTF-8 length, so the project never passes it. The run ca
 closer bound, twice the request's `cl100k_base` count, since the byte length runs about three times
 the real count and would refuse runs that fit easily. A call whose prompt or cost comes in over the
 closer bound stops the guard, so at most the calls in flight can run past `--max-usd`, and only
-when that bound was wrong. When a call would fit under the caps but for other calls still in
+when that bound was wrong. A call that fails after it may have been billed stops the guard too, so
+no call starts after it. When a call would fit under the caps but for other calls still in
 flight, the guarded wrappers wait for those to land instead of giving up.
 
 The project cap is a constant here and nothing takes it as a parameter: raising it is a code
@@ -301,7 +302,8 @@ class BoundExceededError(SpendError):
 
 
 class RunStoppedError(SpendError):
-    """The run called `SpendGuard.stop`, so no new call starts."""
+    """The guard stopped, so no new call starts: the run called `SpendGuard.stop`, or a call
+    failed after it may have been billed."""
 
 
 class PlanNotFrozenError(SpendError):
@@ -444,8 +446,9 @@ class SpendGuard:
         recorded with its usage. One the API rejected with a status (a 429, a 5xx other than a
         504, a 400) wasn't billed and is released. Any other error may come after billing (a
         timeout, or a refusal a wrapper turned into an error), so the certain worst case is
-        recorded as an upper bound. Keep the block to one request: retries of anything but
-        unbilled errors each need their own `paid_call`.
+        recorded as an upper bound and the guard stops, so no call starts after it. Keep the
+        block to one request: retries of anything but unbilled errors each need their own
+        `paid_call`.
         """
         if self._lock_file.closed:
             raise SpendError("this guard is closed")
@@ -525,18 +528,29 @@ class SpendGuard:
             self._in_flight.discard(call)
             self._project_spent += usd
             self._run_spent += usd
-            if usage is not None and self._stopped is None:
-                prompt = prompt_tokens(usage)
-                if prompt > call.prompt_tokens or usd > call.worst_usd * (1 + 1e-9):
-                    self._stopped = BoundExceededError(
-                        f"a call to {call.model} used {prompt:,.0f} prompt tokens and "
-                        f"${usd:.4f}, over the {call.prompt_tokens:,} and ${call.worst_usd:.4f} it "
-                        "was allowed: the prompt bound was too low, so the guard has stopped"
-                    )
+            # Stopped in the same step that records the call, so no call starts between the two.
+            if self._stopped is None:
+                self._stopped = _stop_reason(call, usage, usd)
             # The shared copy first: if writing the second fails, the cap still counts the call.
             self.shared_ledger.append(entry)
             self.ledger.append(entry)
         return entry
+
+
+def _stop_reason(call: "PaidCall", usage: AnyUsage | None, usd: float) -> SpendError | None:
+    """Why the guard stops once `call` lands with `usage` (`None` when it failed), if it does."""
+    if usage is None:
+        return RunStoppedError(
+            f"a call to {call.model} failed and may have been billed, so the guard has stopped"
+        )
+    prompt = prompt_tokens(usage)
+    if prompt > call.prompt_tokens or usd > call.worst_usd * (1 + 1e-9):
+        return BoundExceededError(
+            f"a call to {call.model} used {prompt:,.0f} prompt tokens and ${usd:.4f}, over the "
+            f"{call.prompt_tokens:,} and ${call.worst_usd:.4f} it was allowed: the prompt bound "
+            "was too low, so the guard has stopped"
+        )
+    return None
 
 
 def _lock(path: Path) -> IO[str]:
