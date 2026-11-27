@@ -462,7 +462,7 @@ def test_an_error_in_a_paid_run_stops_every_further_paid_call(
     args = run_args(tmp_path, "--cases", "1", "--max-usd", "1", "--concurrency", "2")
     args[2:5] = ["search", "--model", model.name]
 
-    with pytest.raises(ConnectionError):  # not the refusals that follow it
+    with pytest.raises(ConnectionError):
         main(args)
 
     assert model.calls == 2  # the second question's search never got its follow-up call

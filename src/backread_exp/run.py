@@ -24,10 +24,10 @@ How a run goes (`python -m backread_exp run`, in `backread_exp.__main__`):
   trace, so an interrupted run picks up where it stopped and never writes a trace twice. It
   refuses if `run.json` names a different model, effort, question set or harness, or if another
   runner holds the directory.
-- **Stopping.** The first error stops the run: nothing new starts, questions in flight finish and
-  are traced, and the error is raised. A paid run also stops its spend guard, so a question in
-  flight that needs another call fails instead; calls already made stay in the ledger. A refusal
-  is an answer, not an error.
+- **Stopping.** The first error stops the run: nothing new starts, questions in flight finish,
+  and the error is raised. A paid run also stops its spend guard, so a question in flight that
+  needs another call fails rather than making it; the ones that finish are traced, and calls
+  already made stay in the ledger. A refusal is an answer, not an error.
 """
 
 import fcntl
@@ -43,7 +43,6 @@ from pathlib import Path
 from typing import Any
 
 from backread_exp.arms import ARMS, Arm, MemoryStore, prompt_for
-from backread_exp.cost import RunStoppedError
 from backread_exp.dataset import Case, Question
 from backread_exp.gates import gates_passed
 from backread_exp.model import Effort, Model
@@ -362,9 +361,9 @@ def _work(
                 with lock:
                     first = not errors
                     errors.append(error)
-                queue.stop()
                 if first:
                     on_error()
+                queue.stop()
             finally:
                 queue.done()
 
@@ -386,8 +385,7 @@ def _work(
                 continue
         raise
     if errors:
-        # Calls refused because the run stopped only follow the error that stopped it.
-        raise next((e for e in errors if not isinstance(e, RunStoppedError)), errors[0])
+        raise errors[0]  # a refusal because `on_error` stopped the run only comes after it
 
 
 def question_for(cases: Mapping[str, Case], item: GridItem) -> Question:
