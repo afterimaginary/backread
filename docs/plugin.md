@@ -37,7 +37,7 @@ The command names this session's transcript, from the hook's `transcript_path` i
 
 ## In a real session
 
-[One compacted session](trial-session.md) with the plugin loaded, on Claude Code 2.1.327: after the hook's line, the agent searched once with `backread` and found the details the summary had dropped.
+[One compacted session](trial-session.md) with the plugin loaded, on Claude Code 2.1.327: after the hook's line (then in `search-nudged`'s wording), the agent searched once with `backread` and found the details the summary had dropped.
 
 ## How the bundled copy works
 

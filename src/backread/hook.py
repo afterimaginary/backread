@@ -16,10 +16,8 @@ DESCRIPTION = (
     "searches the original conversation that the summary was written from, by keywords, and"
     " returns up to 3 short excerpts with their handles."
 )
-"""What the line says about the command, the one place it is written. It is the `search` arm's
-neutral tool sentence, frozen in PLAN.md, the arm REPORT.md names to ship, adapted to follow the
-command: the summary has no `<context>` tag here, excerpts carry handles rather than turn ids,
-and `backread` has no per-question limit on searches."""
+"""What the line says about the command, the one place it is written: the `search` arm's neutral
+tool sentence from PLAN.md, adapted for Claude Code as docs/plugin.md explains."""
 
 MAX_CHARS = 300
 """The hook's output, the line and its newline, is shorter than this."""
