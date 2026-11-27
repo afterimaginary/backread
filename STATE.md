@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- The main chart and six supporting charts from `summary.json`, SVG and PNG, light and dark ([charts](docs/charts.md)) (#17)
 - Metrics, hypothesis verdicts and the five pilot gates computed from traces, writing `results/summary.json`, `results/tables.md` and `results/pilot-gates.json` ([metrics](docs/metrics.md)) (#16)
 - Seeded case order and both question sets, committed as `data/question-sets.csv` (#10)
 - The six arms, with snapshot tests of each arm's exact prompt and a memory store over `data/memories/` (#13)
