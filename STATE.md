@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. Still to come: the README.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. The README leads with the finding and the main chart. Still to come: the pre-publication check.
 
 ## Features
 
@@ -13,10 +13,11 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 - [x] Pilot run on 3 cases (Milestone 2)
 - [x] Full run and `REPORT.md` (Milestone 3)
 - [x] `backread` command and Claude Code plugin (Milestone 4)
-- [ ] README with the finding and the chart (Milestone 5)
+- [x] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
 
+- [README](README.md): the finding and the main chart first, then the six arms, the four hypotheses with their numbers, one gallery trace, how to rerun the analysis for free and the models under a cap, what it cost, and the tool with its install, a real session and its limits (#34)
 - The trial session rerun with the hook's final line: in two of three sessions the agent searched once after the compaction and answered correctly; in the third it offered to search but asked first, because the user had told the compaction to drop those details ([trial session](docs/trial-session.md)) (#104)
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its wording is the `search` arm's neutral tool sentence, adapted for Claude Code ([plugin](docs/plugin.md)) (#32)
 - `REPORT.md`'s prose: the headline, method, what each verdict means, cost (with the ledger-vs-traced gap explained, now printed by the `spend` block), the second model, the tool, limitations and next steps; it names `search`, not `search-nudged`, as the arm to ship (#27)
@@ -58,7 +59,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. README with the finding and the chart (#34), then the pre-publication check (#35)
+1. The pre-publication check (#35)
 
 ## Needs Your Decision
 
