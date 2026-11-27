@@ -50,15 +50,15 @@ The picks are a JSON list in `results/gallery-picks.json`, one object per entry 
 
 The main run's picks, and the condition each was the first candidate to meet:
 
-| Pattern | Candidates | Picked by | Trace |
-| --- | --- | --- | --- |
-| `rescued` | 413 | `summary` said "not stated", the 1,024-token memory shows no line, and `search` searched once, getting back the correct answer and no stale or trap value | `search`, line 161 |
-| `decoy` | 103 | `search` gave a stale answer after one search that returned both the correct value and a stale or trap value | `search`, line 966 |
-| `confident-wrong` | 89 | the 1,024-token memory's line holds a stale or trap value and not the correct answer | `search`, line 4655 |
-| `big-summary-won` | 163 | the 4,096-token memory's line holds the correct answer, the 1,024-token memory shows no line, and `search` made no searches | `summary-big`, line 8530 |
-| `nudge-fixed-stale` | 12 | `search` made no searches, and one of `search-nudged`'s searches returned every part of the correct answer | `search-nudged`, line 9633 |
+| Pattern | Picked by | Trace |
+| --- | --- | --- |
+| `rescued` | `summary` said "not stated", the 1,024-token memory shows no line, and `search` searched once, getting back the correct answer and no stale or trap value | `search`, line 161 |
+| `decoy` | `search` gave a stale answer after one search that returned both the correct value and a stale or trap value | `search`, line 966 |
+| `confident-wrong` | the 1,024-token memory's line holds a stale or trap value and not the correct answer | `search`, line 4655 |
+| `big-summary-won` | the 4,096-token memory's line holds the correct answer, the 1,024-token memory shows no line, and `search` made no searches | `summary-big`, line 8530 |
+| `nudge-fixed-stale` | `search` made no searches, and one of `search-nudged`'s searches returned every part of the correct answer | `search-nudged`, line 9633 |
 
-The conditions favour traces a reader can follow at a glance: one search where one is enough, a memory line that shows what the summary kept or dropped, and no searching where the point is that the agent didn't look.
+The conditions were written after reading the candidates, to favour traces a reader can follow at a glance: one search where one is enough, and no searching where the point is that the agent didn't look. Given a condition, the pick is mechanical. "Shows no line" means the memory-line rule found none, not that the memory lacks the fact: its line may word the subject differently, as in the `big-summary-won` and `nudge-fixed-stale` picks, whose `why` sentences quote it. `find-traces` gives the candidate counts.
 
 Trace links point at the gzipped trace file, relative to `gallery.md`'s directory; GitHub can't open a line inside it, so the link text names the line. A trace is printed with:
 

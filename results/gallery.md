@@ -8,7 +8,7 @@ Real traces from the main run, one per pattern. Each was picked from the questio
 - **big-summary-won**: `summary-big` answered right while `summary` and `search` both answered wrong.
 - **nudge-fixed-stale**: `search` gave a stale answer, and `search-nudged` searched at least once and answered right.
 
-A value is held by a text when it appears in it as a whole token (not inside a longer word, number or identifier), ignoring case and spacing; turn ids don't count. The memory line shown is the best of the memory's lines that share a distinctive word with the question (four or more letters, on at most a quarter of the memory's lines, or one line in a memory of fewer than eight): first one holding part of the correct answer, then one holding a stale or trap value, then the one sharing the most such words, if it shares two. Each search lists the turns it returned and marks those holding a correct, stale or trap value. Each trace link names the arm and the trace's line in its run's gzipped trace file. Each entry says how it was picked: the first of its pattern's candidates, in the order `find-traces` lists them, that meets the stated condition.
+A value is held by a text when it appears in it as a whole token (not inside a longer word, number or identifier), ignoring case and spacing; turn ids don't count. The memory line shown is the best of the memory's lines that share a distinctive word with the question (four or more letters, on at most a quarter of the memory's lines, or one line in a memory of fewer than eight): first one holding part of the correct answer, then one holding a stale or trap value, then the one sharing the most such words, if it shares two. Each search lists the turns it returned and marks those holding a correct, stale or trap value. Each trace link names the arm and the trace's line in its run's gzipped trace file. Each entry says how it was picked.
 
 ### Search rescued the answer
 
@@ -58,7 +58,7 @@ turn 609: …notes from this morning's Larkspur sync:
 
 **How it was picked.** The first candidate where `summary` said "not stated", the 1,024-token memory shows no line, and `search` searched once, getting back the correct answer and no stale or trap value.
 
-**Why it matters.** The summary dropped the blocker, so `summary` could only say "not stated", while one search on the ticket id brought back the turn that named it.
+**Why it matters.** The summary kept that OPS-3395 was blocked but dropped what it was waiting on, so `summary` could only say "not stated", while one search on the ticket id brought back the turn that named the blocker.
 
 ### Search fetched a decoy
 
@@ -154,7 +154,7 @@ Case `mixed-elite-c4-19be5b59aac40628`, cycle 4, question `decision_override/dec
 
 **How it was picked.** The first candidate where the 4,096-token memory's line holds the correct answer, the 1,024-token memory shows no line, and `search` made no searches.
 
-**Why it matters.** The 4,096-token summary kept the processor change that the 1,024-token one dropped, and `search` answered "not stated" without looking, so the bigger summary won by keeping the fact, not by searching better.
+**Why it matters.** The 1,024-token summary filed the processor as an unresolved dispute ("Braintree (Sam Andrews) vs. reversion to Stripe (PAY-2495, Kofi Becker). Unresolved.") on a line headed "Payments", which the question's words don't match, while the 4,096-token one recorded the reversion to Stripe; `search` answered "not stated" without looking, so the bigger summary won by keeping the outcome, not by searching better.
 
 ### The nudge fixed a stale answer
 
@@ -261,4 +261,4 @@ Description:
 
 **How it was picked.** The first candidate where `search` made no searches and one of `search-nudged`'s searches returned every part of the correct answer.
 
-**Why it matters.** Without the nudge the agent answered from memory with a processor that had since been replaced; with it, the agent searched three times and followed the change of plan through to the latest one.
+**Why it matters.** The 1,024-token summary's list of confirmed choices still said "Stripe replaces PayPal", a line the question's words don't match, and without the nudge the agent answered Stripe without searching; with it, the agent searched three times and followed the change of plan through to Braintree.
