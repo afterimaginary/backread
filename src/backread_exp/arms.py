@@ -60,8 +60,11 @@ class MemoryFiles:
 
     root: Path = MEMORY_DIR
 
+    def path(self, case_id: str, budget: int, cycle: int) -> Path:
+        return self.root / str(budget) / case_id / f"{cycle}.json"
+
     def memory(self, case_id: str, budget: int, cycle: int) -> str:
-        path = self.root / str(budget) / case_id / f"{cycle}.json"
+        path = self.path(case_id, budget, cycle)
         if not path.exists():
             raise FileNotFoundError(f"no memory at {path}: produce the memories first")
         text = json.loads(path.read_text(encoding="utf-8"))["text"]
