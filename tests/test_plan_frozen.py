@@ -1,4 +1,8 @@
-"""The plan-frozen check, run against throwaway git repositories, and the shape of PLAN.md."""
+"""The plan-frozen check, run against throwaway git repositories, and the shape of PLAN.md.
+
+Every git call here relies on the autouse `isolate_from_git_hooks` fixture in conftest.py, which
+drops `GIT_*` variables so a pre-push hook's `GIT_DIR` can't point these commands at this repo.
+"""
 
 import re
 import subprocess
@@ -24,7 +28,18 @@ PLAN = """# Plan
 
 def git(repo: Path, *args: str) -> None:
     subprocess.run(
-        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+        [
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -33,7 +48,11 @@ def git(repo: Path, *args: str) -> None:
 
 def check(repo: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [sys.executable, str(SCRIPT)], cwd=repo, capture_output=True, text=True, check=False
+        [sys.executable, str(SCRIPT)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -42,6 +61,14 @@ def repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
+    top = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert Path(top.stdout.strip()).resolve() == repo.resolve()
     (repo / "PLAN.md").write_text(PLAN)
     git(repo, "add", "PLAN.md")
     git(repo, "commit", "-q", "-m", "plan")
