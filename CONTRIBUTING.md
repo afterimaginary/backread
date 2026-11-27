@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for your interest in improving lookback.
+Thanks for your interest in improving backread.
 
 ## Before you start
 

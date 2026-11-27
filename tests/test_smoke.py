@@ -1,5 +1,5 @@
-import lookback
+import backread
 
 
 def test_package_imports() -> None:
-    assert lookback.__version__
+    assert backread.__version__

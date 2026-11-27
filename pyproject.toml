@@ -1,7 +1,7 @@
 [project]
-name = "lookback"
+name = "backread"
 version = "0.0.0"
-description = "Search the conversation a context summary replaced: an experiment and a small Claude Code tool"
+description = "Search the conversation a context summary replaced: an experiment on CompactBench, and a small Claude Code tool"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.13"
