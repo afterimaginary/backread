@@ -5,8 +5,9 @@
 
 It finds the runs in `--runs` by run id, analyses them (`backread_exp.analyze`) into
 `summary.json` and `tables.md`, then draws the charts from that summary (`backread_exp.charts`)
-into `charts/`, all under `--out`. Run ids say which run is which, and a run directory with no
-traces yet (a refused or interrupted start) is skipped:
+into `charts/`, all under `--out`. If `--out` holds `gallery-picks.json`, it also renders
+`gallery.md` from the main run (`backread_exp.gallery`). Run ids say which run is which, and a run
+directory with no traces yet (a refused or interrupted start) is skipped:
 
 - `main-*`: the main run, all six arms on the main question set. Several directories (a reused
   pilot plus the rest, say) are read as one run. Required.
@@ -22,7 +23,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from backread_exp import analyze, charts
+from backread_exp import analyze, charts, gallery
 from backread_exp.run import REPO_ROOT, RUN_INFO, RunError
 from backread_exp.trace import read_traces
 
@@ -70,15 +71,17 @@ def report(runs_dir: Path, out_dir: Path) -> list[Path]:
         load(runs.summary_rerun) if runs.summary_rerun else None,
         load(runs.second_model) if runs.second_model else None,
     )
-    return analyze.write(summary, out_dir) + charts.render(summary, out_dir / "charts")
+    written = analyze.write(summary, out_dir) + charts.render(summary, out_dir / "charts")
+    return written + gallery.write_gallery(runs_dir, out_dir)
 
 
 def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:  # pyright: ignore[reportPrivateUsage]
     parser = commands.add_parser(
         "report",
-        help="regenerate the tables and charts from saved runs",
+        help="regenerate the tables, charts and gallery from saved runs",
         description="Analyse the main-*, summary-rerun-* and second-model-* runs in --runs and "
-        "write summary.json, tables.md and charts/ under --out.",
+        "write summary.json, tables.md and charts/ under --out, and gallery.md if --out holds "
+        "gallery-picks.json.",
     )
     parser.add_argument(
         "--runs", type=Path, default=RUNS_DIR, help="the run directories' parent (results/runs)"
