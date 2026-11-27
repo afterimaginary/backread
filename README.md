@@ -158,4 +158,8 @@ The hypotheses, prompts, seeds and pass conditions are in [PLAN.md](PLAN.md), ta
 
 ## License
 
-MIT. [CompactBench](https://github.com/compactbench/compactbench), which generates the conversations, is Apache 2.0.
+MIT. [CompactBench](https://github.com/compactbench/compactbench), which generates the conversations, is Apache 2.0, and the committed summaries, traces and excerpts that quote its conversations stay under that license; [NOTICE](NOTICE) lists them.
+
+## Contact
+
+Bugs and questions: [open an issue](https://github.com/afterimaginary/backread/issues). Anything else: hello@afterimaginary.dev.

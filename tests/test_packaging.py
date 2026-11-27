@@ -6,14 +6,19 @@ import subprocess
 import sys
 import tarfile
 import tomllib
+import zipfile
 from pathlib import Path
 
 from hatchling.builders.sdist import SdistBuilder
+from hatchling.builders.wheel import WheelBuilder
 
 import backread
 import backread_exp
 
 PYPROJECT = Path(__file__).parents[1] / "pyproject.toml"
+# The licence files both distributions must carry: MIT, the NOTICE, and the Apache 2.0 text the
+# NOTICE points at for CompactBench's text.
+LICENCE_FILES = {"LICENSE", "NOTICE", "LICENSES/Apache-2.0.txt"}
 
 # Runs in a fresh interpreter, because this test process has already imported pytest and its
 # dependencies. Prints every module that importing backread loaded from outside the standard
@@ -99,4 +104,20 @@ def test_sdist_holds_only_the_tool_its_tests_and_licences(tmp_path: Path) -> Non
         path.relative_to(root).as_posix() for path in (root / "src" / "backread").rglob("*.py")
     }
     assert tool_source <= names, f"missing from the sdist: {sorted(tool_source - names)}"
-    assert {"pyproject.toml", "README.md", "LICENSE"} <= names
+    assert {"pyproject.toml", "README.md"} | LICENCE_FILES <= names
+
+
+def test_wheel_carries_the_licence_files(tmp_path: Path) -> None:
+    [built] = WheelBuilder(str(PYPROJECT.parent)).build(
+        directory=str(tmp_path), versions=["standard"]
+    )
+    with zipfile.ZipFile(built) as wheel:
+        [dist_info] = {name.split("/")[0] for name in wheel.namelist() if ".dist-info/" in name}
+        prefix = f"{dist_info}/licenses/"
+        licences = {
+            name.removeprefix(prefix) for name in wheel.namelist() if name.startswith(prefix)
+        }
+        metadata = wheel.read(f"{dist_info}/METADATA").decode()
+    assert licences == LICENCE_FILES
+    for name in LICENCE_FILES:
+        assert f"License-File: {name}" in metadata
