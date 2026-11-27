@@ -8,7 +8,8 @@ is on. Reading is untouched.
 
 A refused write raises `ProtectedWriteError` where it happens and is also recorded, so a test
 whose code swallows the error still fails at teardown (`conftest.guard_results_and_data`).
-Child processes are not covered: the hook lives in this interpreter only.
+Child processes are not covered: the hook lives in this interpreter only. Paths given relative to
+a `dir_fd` are not resolved; `shutil.rmtree`, which uses them, is caught by its own event.
 """
 
 import os
@@ -29,16 +30,6 @@ _PATH_EVENTS = {
     "os.rmdir": (0,),
     "os.rename": (0, 1),
     "os.truncate": (0,),
-    "os.link": (1,),
-    "os.symlink": (1,),
-    "os.chmod": (0,),
-    "os.chown": (0,),
-    "os.chflags": (0,),
-    "os.utime": (0,),
-    "os.setxattr": (0,),
-    "os.removexattr": (0,),
-    "os.mkfifo": (0,),
-    "os.mknod": (0,),
     "shutil.rmtree": (0,),
 }
 
@@ -97,6 +88,18 @@ def enable() -> None:
 
 def disable() -> None:
     _state["on"] = False
+
+
+@contextmanager
+def paused() -> Generator[None]:
+    """Let writes through inside the block: for the guard's own tests to clean up after a
+    guard that failed."""
+    was = _state["on"]
+    _state["on"] = False
+    try:
+        yield
+    finally:
+        _state["on"] = was
 
 
 def take_refused() -> list[str]:

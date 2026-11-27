@@ -6,6 +6,8 @@ from collections.abc import Iterator
 import pytest
 import write_guard
 
+write_guard.enable()  # from here, before any test module is imported
+
 
 @pytest.fixture(autouse=True)
 def isolate_from_git_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -23,12 +25,11 @@ def isolate_from_git_hooks(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(scope="session", autouse=True)
 def protect_results_and_data() -> Iterator[None]:
     """Refuse every write under the repository's `results/` and `data/` for the whole session,
-    module and session fixtures included (`write_guard`)."""
-    write_guard.enable()
+    collection and module and session fixtures included (`write_guard`), and fail on any left
+    unreported once the last test is done."""
     yield
     write_guard.disable()
-    if refused := write_guard.take_refused():
-        pytest.fail("tried to write under results/ or data/:\n" + "\n".join(refused))
+    fail_if_refused()
 
 
 @pytest.fixture(autouse=True)
@@ -36,5 +37,9 @@ def guard_results_and_data() -> Iterator[None]:
     """Fail the test if anything tried to write under `results/` or `data/`, even when the
     code caught the error: a write refused in a module fixture fails the first test using it."""
     yield
+    fail_if_refused()
+
+
+def fail_if_refused() -> None:
     if refused := write_guard.take_refused():
         pytest.fail("tried to write under results/ or data/:\n" + "\n".join(refused))

@@ -2,16 +2,26 @@
 
 import os
 import shutil
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 
 import pytest
-from write_guard import ROOT, ProtectedWriteError, expect_refused, protected_path
+from write_guard import ROOT, ProtectedWriteError, expect_refused, paused, protected_path
 
 
 @pytest.fixture(params=["results", "data"])
-def protected(request: pytest.FixtureRequest) -> Path:
-    return ROOT / str(request.param)
+def protected(request: pytest.FixtureRequest) -> Iterator[Path]:
+    """A protected directory, checked afterwards for anything a broken guard let through, which
+    is removed again so these tests never leave files in the real directories."""
+    top = ROOT / str(request.param)
+    before = set(top.iterdir())
+    yield top
+    with paused():
+        leaked = sorted(set(top.iterdir()) - before)
+        for path in leaked:
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
+    assert not leaked, f"the guard let these through: {leaked}"
 
 
 def test_writing_a_file_is_refused(protected: Path) -> None:
@@ -28,10 +38,12 @@ def test_every_kind_of_change_is_refused(protected: Path, tmp_path: Path) -> Non
     changes = [
         lambda: open(protected / "a.txt", "a"),  # noqa: SIM115
         lambda: os.open(protected / "b.txt", os.O_CREAT | os.O_WRONLY),
-        lambda: (protected / "runs" / "made-by-a-test").mkdir(parents=True),
+        lambda: (protected / "made-by-a-test" / "nested").mkdir(parents=True),
         lambda: shutil.copy(outside, protected / "copied.txt"),
         lambda: outside.rename(protected / "moved.txt"),
         lambda: (protected / "missing.txt").unlink(),
+        lambda: os.truncate(protected / "missing.txt", 0),
+        lambda: (protected / "missing").rmdir(),
         lambda: shutil.rmtree(protected / "missing"),
     ]
     with expect_refused() as caught:
@@ -63,6 +75,10 @@ def test_reading_committed_data_is_allowed() -> None:
 def test_writing_elsewhere_is_allowed(tmp_path: Path) -> None:
     (tmp_path / "results").mkdir()
     (tmp_path / "results" / "ok.txt").write_text("ok")
+    assert (tmp_path / "results" / "ok.txt").read_text() == "ok"
+
+
+def test_only_paths_inside_the_directories_are_protected() -> None:
     assert protected_path(ROOT / "results-elsewhere" / "x") is None
     assert protected_path(ROOT / "database.txt") is None
     assert protected_path(ROOT / "data") is not None
