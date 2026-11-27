@@ -8,7 +8,6 @@ Integration tests: loading a case needs tiktoken's `cl100k_base` file, so these 
 import asyncio
 import io
 import json
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +18,9 @@ from compactbench.providers import CompletionRequest, CompletionResponse, Provid
 from compactbench.providers.mock import MockProvider
 from compactbench.runner.estimate import estimate_run
 from compactbench.scenarios import expand_suite, get_suite
+from spend_fixtures import frozen_repo
 
-from backread_exp import cli, cost
+from backread_exp import cli
 from backread_exp.arms import MemoryFiles
 from backread_exp.compact import COMPACTOR_MODEL
 from backread_exp.cost import REPO_ROOT, Ledger, spent
@@ -70,42 +70,6 @@ def produce_case(case: Case, files: MemoryFiles, provider: Provider) -> int:
     item = todo(case, BUDGET, files)
     assert item is not None
     return asyncio.run(produce([item], budget=BUDGET, provider=provider, files=files))
-
-
-def frozen_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A repository whose `plan-frozen` tag is on the commit the spend guard expects."""
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    for args in (
-        ["init", "-q"],
-        ["commit", "-q", "--allow-empty", "-m", "plan"],
-        ["tag", "plan-frozen"],
-    ):
-        subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "-c",
-                "user.name=test",
-                "-c",
-                "user.email=test@example.invalid",
-                "-c",
-                "commit.gpgsign=false",
-                "-c",
-                "tag.gpgsign=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-                *args,
-            ],
-            check=True,
-            capture_output=True,
-        )
-    head = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    monkeypatch.setattr(cost, "PLAN_FROZEN_AT", head)
-    return repo
 
 
 def test_saves_one_file_per_cycle(tmp_path: Path) -> None:

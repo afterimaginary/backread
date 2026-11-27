@@ -5,7 +5,6 @@ import asyncio
 import inspect
 import json
 import runpy
-import subprocess
 import threading
 import time
 import uuid
@@ -26,6 +25,8 @@ from compactbench.providers import (
 from compactbench.providers.errors import ProviderResponseError
 from compactbench.providers.mock import MockProvider
 from compactbench.tokens import count_tokens
+from spend_fixtures import freeze, git, pin_plan_frozen_at_head
+from spend_fixtures import unfrozen_repo as make_unfrozen_repo
 
 from backread_exp import cost
 from backread_exp.cost import (
@@ -68,52 +69,14 @@ HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
 
 
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        [
-            "git",
-            "-C",
-            str(repo),
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "tag.gpgsign=false",
-            "-c",
-            "core.hooksPath=/dev/null",
-            *args,
-        ],
-        check=True,
-        capture_output=True,
-    )
-
-
 @pytest.fixture
 def unfrozen_repo(tmp_path: Path) -> Path:
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    git(repo, "init", "-q")
-    git(repo, "commit", "-q", "--allow-empty", "-m", "plan")
-    return repo
-
-
-def pin_plan_frozen_at_head(repo: Path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Make `repo`'s HEAD the commit `plan-frozen` must point at, and return it."""
-    head = subprocess.run(
-        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
-    ).stdout.strip()
-    monkeypatch.setattr(cost, "PLAN_FROZEN_AT", head)
-    return head
+    return make_unfrozen_repo(tmp_path)
 
 
 @pytest.fixture
 def frozen_repo(unfrozen_repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    pin_plan_frozen_at_head(unfrozen_repo, monkeypatch)
-    git(unfrozen_repo, "tag", "plan-frozen")
-    return unfrozen_repo
+    return freeze(unfrozen_repo, monkeypatch)
 
 
 @pytest.fixture
