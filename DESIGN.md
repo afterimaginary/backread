@@ -1,6 +1,6 @@
 # Design
 
-lookback has no graphical interface. Its visible surfaces are the report, its chart and the command-line output.
+backread has no graphical interface. Its visible surfaces are the report, its chart and the command-line output.
 
 ## Report and chart
 
@@ -11,4 +11,4 @@ lookback has no graphical interface. Its visible surfaces are the report, its ch
 ## Command-line output
 
 - Plain text, no colour by default, small enough to paste into an agent's context.
-- Every snippet carries a handle that `lookback get` accepts.
+- Every snippet carries a handle that `backread get` accepts.

@@ -1,4 +1,4 @@
-# lookback
+# backread
 
 An experiment and a small tool: when a long agent session is compacted into a summary, can the agent recover what the summary dropped by searching the original conversation, does it know when to look, and is that cheaper than a bigger summary? What's being built: [docs/brief.md](docs/brief.md). Progress: [STATE.md](STATE.md).
 
@@ -11,7 +11,7 @@ An experiment and a small tool: when a long agent session is compacted into a su
 
 - **Toolchain:** Python 3.13 via `uv` (`uv sync` once). `ruff`, `pyright` (strict) and `pytest`. Run tools through `uv run`.
 - **Git hooks:** a new clone runs `make hooks` once so `make ready` runs before every push.
-- **No paid API calls without maintainer approval.** `ready`, `verify` and every test run offline against the fake model. Any command that calls the Anthropic API shows its estimate first, enforces the hard spend cap, and is run only after the maintainer approves that run.
+- **Paid API calls are explicit.** `ready`, `verify` and every test run offline against the fake model. Any command that calls the Anthropic API prints its estimate first and stops at the hard spend cap. Build the client with a bare `anthropic.Anthropic()` so it resolves credentials itself (`ANTHROPIC_API_KEY` or an `ant auth login` profile); never require the key variable directly.
 - **Never commit** an API key, real Claude Code session transcripts other than the captured fixtures, or downloaded dataset files.
 - **No judge model.** All scoring is mechanical.
 - **Hypotheses in `PLAN.md` are frozen** once committed. Surprises go in the report.

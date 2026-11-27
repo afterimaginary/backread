@@ -12,7 +12,7 @@ Repository set up: package skeleton, `make ready` / `make verify`, and the `veri
 - [ ] All six arms run end to end against a fake model (Milestone 1)
 - [ ] Pilot run on 3 cases (Milestone 2)
 - [ ] Full run and `REPORT.md` (Milestone 3)
-- [ ] `lookback` command and Claude Code plugin (Milestone 4)
+- [ ] `backread` command and Claude Code plugin (Milestone 4)
 - [ ] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
@@ -29,4 +29,4 @@ Repository set up: package skeleton, `make ready` / `make verify`, and the `veri
 
 ## Notes
 
-- Every paid API run needs maintainer approval after its estimate is shown. Total budget: 15 US dollars.
+- Every paid run prints its estimate first and stops at its hard cap; a project-wide ledger stops at 100 US dollars.
