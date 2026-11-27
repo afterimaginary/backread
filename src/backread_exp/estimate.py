@@ -35,8 +35,10 @@ from backread_exp.model import Effort
 from backread_exp.reader import QUESTION_ID, SEARCH_TOOL, SYSTEM, build_messages
 from backread_exp.run import GridItem, question_for
 
-CHARS_PER_TOKEN = 3.0
-"""Characters per reader token for `CharCounter`: on the safe side of English prose and code."""
+CHARS_PER_TOKEN = 2.25
+"""Characters per reader token for `CharCounter`. Measured with the token-counting endpoint on
+Haiku 5.5: the first five cases' whole conversations at cycle 4 run 2.28 to 2.30 characters a
+token, so this errs slightly high."""
 
 LONG_PROMPT_TOKENS = 95_000
 """Prompts above this are flagged: close to Haiku 5.5's 100,000-token price tier."""

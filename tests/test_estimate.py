@@ -11,6 +11,7 @@ from grid_fixtures import CASES, QUESTIONS_PER_CYCLE, Memories, NoMemories, case
 from backread_exp.arms import ARMS, SMALL_BUDGET
 from backread_exp.cost import Assumptions, Tokens, cost_usd
 from backread_exp.estimate import (
+    CHARS_PER_TOKEN,
     LONG_PROMPT_TOKENS,
     CharCounter,
     best_counter,
@@ -139,10 +140,11 @@ def test_the_table_has_each_arm_tokens_dollars_and_a_total() -> None:
     assert all("$" in rows[arm] for arm in [*ARMS, "total"])
 
 
-def test_char_counter_counts_about_three_characters_a_token() -> None:
+def test_char_counter_divides_characters_by_the_measured_ratio() -> None:
+    extra = round(CHARS_PER_TOKEN * 1_000)
     short = CharCounter().count(MODEL, [{"role": "user", "content": "x"}], [], {}, "high")
-    long = CharCounter().count(MODEL, [{"role": "user", "content": "x" * 3_001}], [], {}, "high")
-    assert long - short == 1_000
+    long = CharCounter().count(MODEL, [{"role": "user", "content": "x" * extra}], [], {}, "high")
+    assert long - short == pytest.approx(1_000, abs=1)
 
 
 def test_best_counter_falls_back_to_characters_without_credentials() -> None:
