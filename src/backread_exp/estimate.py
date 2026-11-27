@@ -144,13 +144,20 @@ def best_counter(
 ) -> TokenCounter:
     """`ApiCounter` if the API answers for `model` with the credentials found, else `CharCounter`.
 
-    The SDK finds credentials itself, from the environment or an `ant auth login` profile.
+    The SDK finds credentials itself, from the environment or an `ant auth login` profile. When
+    it finds none it raises a `TypeError` ("Could not resolve authentication method") on the
+    first request rather than an `AnthropicError`, so that one is caught too.
     """
     try:
         counter = ApiCounter(client().with_options(max_retries=8))
         counter.count(model, [{"role": "user", "content": "hi"}], [], PROBE_SCHEMA, "low")
     except anthropic.AnthropicError as error:
         say(f"Token counting unavailable ({type(error).__name__}); estimating from characters.")
+        return CharCounter()
+    except TypeError as error:
+        if "authentication" not in str(error):
+            raise
+        say("Token counting unavailable (no API credentials found); estimating from characters.")
         return CharCounter()
     return counter
 

@@ -681,6 +681,24 @@ def test_estimate_prints_the_core_grid_and_its_total(
     assert said[-1].startswith("Core grid total: ")
 
 
+@pytest.mark.usefixtures("no_credentials")
+def test_estimate_without_credentials_falls_back_to_characters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A keyless clone gets an estimate from `make estimate`, which uses the default counter."""
+    monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
+    monkeypatch.setattr(cli, "read_manifest", entries)
+    monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path))
+    args = ["estimate", "--model", "claude-haiku-5-5", "--cases", "2"]
+    assert main(args) == 0
+    said = lines(capsys)
+    assert said[0] == (
+        "Token counting unavailable (no API credentials found); estimating from characters."
+    )
+    assert f"prompts counted by {CharCounter.name}" in said[1]
+    assert any(line.split()[:1] == ["total"] and "$" in line for line in said)
+
+
 def core_grid(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *extra: str
 ) -> dict[str, dict[str, int]]:
