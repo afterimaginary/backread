@@ -1,0 +1,12 @@
+{
+  "name": "backread",
+  "description": "Search the conversation a context summary replaced: a skill, the backread command, and a line added after each compaction",
+  "author": {
+    "name": "afterimaginary",
+    "url": "https://github.com/afterimaginary"
+  },
+  "homepage": "https://github.com/afterimaginary/backread",
+  "repository": "https://github.com/afterimaginary/backread",
+  "license": "MIT",
+  "keywords": ["compaction", "context", "search", "transcript"]
+}

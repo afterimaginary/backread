@@ -18,6 +18,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Recently Done
 
 - `backread` finds transcripts in projects with long paths: Claude Code 2.1.327 cuts folder names past 200 characters and adds a hash of the path, and writes `--` for an emoji; backread now does the same, including Claude Code's fallback to a folder with the same prefix and a matching `cwd` (#71)
+- Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
 - The memories estimate uses the pilot's measured output per budget and input ratio, and matches the pilot spend it was fitted on within 1% (#65)
 - `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)
 - `ceiling` caches one prefix per case, cycle and answer schema: the API caches the schema with the prompt, so list-answer questions missed the string-answer cache. The runner sends the first of each schema alone, the estimator counts one write per schema, and the caching gate is read per schema (PLAN.md, Deviations). Pilot estimate $0.98 (#68)

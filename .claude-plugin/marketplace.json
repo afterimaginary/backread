@@ -1,0 +1,15 @@
+{
+  "name": "backread",
+  "owner": {
+    "name": "afterimaginary",
+    "url": "https://github.com/afterimaginary"
+  },
+  "description": "backread: search the conversation a Claude Code context summary replaced",
+  "plugins": [
+    {
+      "name": "backread",
+      "source": "./plugin",
+      "description": "Search the conversation a context summary replaced: a skill, the backread command, and a line added after each compaction"
+    }
+  ]
+}
