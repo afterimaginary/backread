@@ -17,7 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
-- The spend guard bounds prompts at twice their cl100k count, waits for calls in flight instead of refusing, and stops if a call costs more than its bound, so 1.5x caps no longer refuse normal runs (#60)
+- The run cap prices a call's prompt at twice its cl100k count (the project cap keeps the byte bound), and calls wait for others in flight instead of being refused, so 1.5x caps no longer refuse normal runs (#60)
 - Paid calls also stop if `plan-frozen` moves: the spend guard checks it points at the freeze commit (#58)
 - `make offline` runs memories, runs, tables and charts on 2 cases with fake models, `make report` regenerates tables and charts from saved runs, and `make test` includes the offline run (#18)
 - The PLAN.md freeze check fails closed: a missing or moved `plan-frozen` tag fails it (#46)

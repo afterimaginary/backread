@@ -43,6 +43,7 @@ from backread_exp.cost import (
     LedgerError,
     PaidRunInProgressError,
     PlanNotFrozenError,
+    RunStoppedError,
     SpendCapError,
     SpendError,
     SpendGuard,
@@ -53,6 +54,7 @@ from backread_exp.cost import (
     cost_usd,
     estimate,
     plan_is_frozen,
+    prompt_tokens_close_bound,
     prompt_tokens_upper_bound,
     worst_case_usd,
 )
@@ -427,6 +429,59 @@ def test_a_call_too_big_for_the_cap_on_its_own_is_not_told_to_wait(
         small.record(Tokens(input=1_000, output=100))
 
 
+def test_the_project_cap_holds_each_call_at_its_certain_bound(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    close = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
+    certain = worst_case_usd(HAIKU, prompt_tokens=60_000, max_output_tokens=2_000)
+    ledger.append(entry("earlier", PROJECT_CAP_USD - (close + certain) / 2))
+    guard = SpendGuard("next", max_usd=1, ledger=ledger, repo=frozen_repo)
+    # The close bound alone would fit under the project cap; the certain one doesn't.
+    with (
+        pytest.raises(SpendCapError, match="project cap"),
+        guard.paid_call(
+            HAIKU, prompt_tokens=20_000, max_output_tokens=2_000, certain_prompt_tokens=60_000
+        ),
+    ):
+        pytest.fail("the call should not be allowed")
+    assert run_until_refused(guard, 1) == 1
+
+
+def test_a_failed_call_counts_its_certain_worst_case(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with (
+        pytest.raises(TimeoutError),
+        guard.paid_call(
+            HAIKU, prompt_tokens=20_000, max_output_tokens=2_000, certain_prompt_tokens=60_000
+        ),
+    ):
+        raise TimeoutError("no reply")
+    (failed,) = ledger.entries()
+    assert failed.usd == pytest.approx(
+        worst_case_usd(HAIKU, prompt_tokens=60_000, max_output_tokens=2_000)
+    )
+
+
+def test_a_prompt_over_its_bound_stops_the_guard_even_when_cheap(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=16_000) as call:
+        # Far under the call's worst case in dollars, but over its prompt bound.
+        call.record(Tokens(input=1_500, output=10))
+    with pytest.raises(BoundExceededError, match="1,500 prompt tokens"):
+        run_until_refused(guard, 1)
+
+
+def test_a_stopped_guard_refuses_every_call(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    guard.stop("a case failed")
+    guard.stop("a later reason is ignored")
+    with pytest.raises(RunStoppedError, match="a case failed"):
+        run_until_refused(guard, 1)
+    assert ledger.entries() == []
+
+
 def test_a_call_over_its_bound_stops_the_guard(frozen_repo: Path, ledger: Ledger) -> None:
     guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000) as call:
@@ -565,30 +620,37 @@ ENGLISH = (
 )
 
 
-def test_prompt_bound_is_twice_the_cl100k_count_plus_overhead() -> None:
+def test_the_certain_prompt_bound_is_bytes_plus_overhead() -> None:
+    assert prompt_tokens_upper_bound("abc", "é") == 3 + 2 + REQUEST_OVERHEAD_TOKENS
+
+
+def test_the_close_prompt_bound_is_twice_the_cl100k_count_plus_overhead() -> None:
     text = ENGLISH * 10
-    assert prompt_tokens_upper_bound(text) == 2 * count_tokens(text) + REQUEST_OVERHEAD_TOKENS
+    assert prompt_tokens_close_bound(text) == 2 * count_tokens(text) + REQUEST_OVERHEAD_TOKENS
     # English runs over four bytes per cl100k token, so the bound is well under the byte count.
-    assert prompt_tokens_upper_bound(text) - REQUEST_OVERHEAD_TOKENS < len(text.encode()) / 2
+    assert prompt_tokens_close_bound(text) - REQUEST_OVERHEAD_TOKENS < len(text.encode()) / 2
+    # It allows more than the estimator assumes the model's tokenizer needs.
+    assert Assumptions().tokenizer_ratio < cost.TOKENS_PER_CL100K_BOUND
 
 
-def test_prompt_bound_never_exceeds_the_byte_count() -> None:
+def test_the_close_prompt_bound_never_exceeds_the_byte_count() -> None:
     # Each part is bounded on its own: "ab" is one cl100k token, "é" two bytes.
-    assert prompt_tokens_upper_bound("ab", "é") == 2 + 2 + REQUEST_OVERHEAD_TOKENS
-    assert prompt_tokens_upper_bound("") == REQUEST_OVERHEAD_TOKENS
+    assert prompt_tokens_close_bound("ab", "é") == 2 + 2 + REQUEST_OVERHEAD_TOKENS
+    assert prompt_tokens_close_bound("") == REQUEST_OVERHEAD_TOKENS
 
 
 def test_a_pilot_sized_compactor_prompt_stays_in_the_standard_tier() -> None:
     """A first-cycle compactor request is about 115 kB. Counted as bytes it priced in Haiku's long
     tier at $0.112, more than the whole 3-case memories run was estimated at."""
     prompt = ENGLISH * (115_000 // len(ENGLISH))
-    bound = prompt_tokens_upper_bound(prompt)
+    assert prompt_tokens_upper_bound(prompt) > 100_000
+    bound = prompt_tokens_close_bound(prompt)
     assert bound < 100_000
     assert worst_case_usd(HAIKU, prompt_tokens=bound, max_output_tokens=16_000) < 0.02
 
 
 def test_guarded_model_records_each_reply(frozen_repo: Path, ledger: Ledger) -> None:
-    usage = Usage(input=3_000, cache_write=0, cache_read=0, output=400)
+    usage = Usage(input=900, cache_write=0, cache_read=0, output=400)
     inner = FakeModel(
         [tool_call_reply("search", {"query": "owner"}, usage=usage), text_reply("A", usage=usage)],
         name=HAIKU,
@@ -613,9 +675,7 @@ def test_guarded_model_records_each_reply(frozen_repo: Path, ledger: Ledger) -> 
     )
 
     entries = ledger.entries()
-    assert [(e.model, e.input_tokens, e.output_tokens) for e in entries] == [
-        (HAIKU, 3_000, 400)
-    ] * 2
+    assert [(e.model, e.input_tokens, e.output_tokens) for e in entries] == [(HAIKU, 900, 400)] * 2
     assert guard.run_spent == pytest.approx(2 * cost_usd(HAIKU, usage))
 
 
@@ -864,6 +924,36 @@ def test_guarded_provider_finishes_a_concurrent_run_capped_at_one_and_a_half_tim
     assert len(ledger.entries()) == 15
     assert waits
     assert guard.run_spent == pytest.approx(15 * per_call)
+
+
+def test_a_call_waiting_for_room_does_not_start_once_the_guard_stops(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    request = compactor_request()
+    parts = (request.system or "", request.prompt)
+    worst = worst_case_usd(
+        HAIKU, prompt_tokens=prompt_tokens_close_bound(*parts), max_output_tokens=16_000
+    )
+    guard = SpendGuard("memories", max_usd=worst * 1.5, ledger=ledger, repo=frozen_repo)
+    inner = SlowProvider()
+    provider = GuardedProvider(inner, guard)
+
+    async def stop_while_waiting(seconds: float) -> None:
+        guard.stop("the other case failed")
+
+    waiting = GuardedProvider(inner, guard, sleep=stop_while_waiting)
+
+    async def run() -> None:
+        first = asyncio.create_task(provider.complete(request))
+        await asyncio.sleep(0)  # the first call is in flight
+        with pytest.raises(RunStoppedError):
+            await waiting.complete(request)
+        await first
+
+    asyncio.run(run())
+    # The call in flight landed; the waiting one never reached the model.
+    assert inner.calls == 1
+    assert len(ledger.entries()) == 1
 
 
 class FlakyProvider(Provider):
