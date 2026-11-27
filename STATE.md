@@ -10,7 +10,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 - [ ] Load a CompactBench case and score one question (Milestone 0)
 - [ ] All six arms run end to end against a fake model (Milestone 1)
-- [ ] Pilot run on 3 cases (Milestone 2)
+- [x] Pilot run on 3 cases (Milestone 2)
 - [ ] Full run and `REPORT.md` (Milestone 3)
 - [ ] `backread` command and Claude Code plugin (Milestone 4)
 - [ ] README with the finding and the chart (Milestone 5)
@@ -18,6 +18,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Recently Done
 
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
+- Pilot on 3 cases passes all five gates: floor 0.000, ceiling 0.956, usable 100%, caching 0 misses, cost $0.80 against $0.98 ([pilot](docs/pilot.md)) (#20)
 - The memories estimate uses the pilot's measured output per budget and input ratio, and matches the pilot spend it was fitted on within 1% (#65)
 - `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)
 - `ceiling` caches one prefix per case, cycle and answer schema: the API caches the schema with the prompt, so list-answer questions missed the string-answer cache. The runner sends the first of each schema alone, the estimator counts one write per schema, and the caching gate is read per schema (PLAN.md, Deviations). Pilot estimate $0.98 (#68)
