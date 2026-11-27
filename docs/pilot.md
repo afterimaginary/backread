@@ -116,7 +116,7 @@ Given the pilot's real prompts, the recalibrated estimate reproduces what each a
 
 ### Sonnet sample
 
-The plan projects the second model from Haiku's tokens priced at Sonnet's rates, and Sonnet's own output had never been measured. So a paid sample ran Sonnet on its four arms, on the second-model question set of the pilot's 3 cases (24 questions per arm), at both efforts: $1.10 at `medium` and $1.31 at `high`, $2.40 together, against an estimate of $1.62 each made with Haiku's output. Its traces are in `results/calibration/reader-sonnet-medium` and `results/calibration/reader-sonnet-high`. They are not part of any run.
+The plan projects the second model from Haiku's tokens priced at Sonnet's rates, and Sonnet's own output had never been measured. So a paid sample ran Sonnet on its four arms, on the second-model question set of the pilot's 3 cases (24 questions per arm), at both efforts: $1.10 at `medium` and $1.31 at `high`, $2.40 together, against an estimate of $1.62 each made with Haiku's output. Its traces are in `results/calibration/reader-sonnet-medium` and `results/calibration/reader-sonnet-high`. They are not part of any run. Both ran from commit `26c1d66`. The `high` sample records it as `26c1d66…-dirty` because the ledger held the `medium` sample's entries, not yet committed, not because the code differed.
 
 | arm | medium: $ / q | output / request | requests / q | high: $ / q | output / request | requests / q | Haiku pilot: output / request | requests / q |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

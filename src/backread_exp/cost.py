@@ -905,8 +905,12 @@ ASSUMPTIONS: dict[tuple[str, Effort], Assumptions] = {
 
 
 def assumptions_for(model: str, effort: Effort) -> Assumptions:
-    """The measured assumptions for `model` at `effort`, or the pilot's if none were measured."""
-    return ASSUMPTIONS.get((model, effort), PILOT)
+    """The measured assumptions for `model` at `effort`, or the pilot's, marked as borrowed in
+    their `source`, if none were measured."""
+    measured = ASSUMPTIONS.get((model, effort))
+    if measured is not None:
+        return measured
+    return replace(PILOT, source=f"{PILOT.source}, borrowed: none measured for {model} at {effort}")
 
 
 @dataclass(frozen=True, slots=True)

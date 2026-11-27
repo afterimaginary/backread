@@ -1161,7 +1161,9 @@ def test_assumptions_are_per_model_and_effort_with_the_pilots_as_fallback() -> N
     assert assumptions_for("claude-haiku-5-5", "high") is PILOT
     assert assumptions_for("claude-sonnet-5-5", "high") is SONNET_HIGH
     assert assumptions_for("claude-sonnet-5-5", "medium") is SONNET_MEDIUM
-    assert assumptions_for("claude-haiku-5-5", "low") is PILOT
+    borrowed = assumptions_for("claude-sonnet-5-5", "low")
+    assert borrowed.output_per_request == PILOT.output_per_request
+    assert borrowed.source.endswith("borrowed: none measured for claude-sonnet-5-5 at low")
 
 
 def test_estimate_multiplies_tokens_by_calls() -> None:

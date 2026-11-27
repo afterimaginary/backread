@@ -286,7 +286,7 @@ def estimate_run(
         requests = _question_requests(arm, counted.whole, counted.cached, len(group), writes, a)
         by_arm.setdefault(arm, []).extend(estimate(model, [r], times=n) for r, n in requests)
         questions[arm] = questions.get(arm, 0) + len(group)
-        longest = max(r.input + r.cache_write + r.cache_read for r, _ in requests)
+        longest = max(r.input + r.cache_write + r.cache_read for r, n in requests if n)
         if longest > LONG_PROMPT_TOKENS:
             long_prompts.append(LongPrompt(arm, case_id, cycle, longest))
     return RunEstimate(

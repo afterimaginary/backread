@@ -97,7 +97,7 @@ def test_the_estimate_reproduces_what_each_arm_cost(
     assumptions: Assumptions, model: str, run_dir: Path
 ) -> None:
     """Every arm but `ceiling`, whose pilot started with a warm cache (docs/pilot.md), comes
-    within 3% of the traces' dollars when the estimator is given the real prompts."""
+    within 2.5% of the traces' dollars when the estimator is given the real prompts."""
     for arm in measured_arms(run_dir):
         if arm == "ceiling":
             continue
@@ -106,4 +106,4 @@ def test_the_estimate_reproduces_what_each_arm_cost(
             groups.setdefault((t.case_id, t.cycle), []).append(t)
         projected = sum(projected_usd(g, model, assumptions) for g in groups.values())
         actual = sum(t.usd for t in traces(run_dir, arm))
-        assert projected == pytest.approx(actual, rel=0.03), arm
+        assert projected == pytest.approx(actual, rel=0.025), arm
