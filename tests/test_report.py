@@ -1,19 +1,31 @@
 """`report` finds each run by its run id, and refuses without a main run; `offline` refuses more
 cases than a pilot. The whole pipeline is tested in test_offline.py."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from analysis_fixtures import trace
 
 from backread_exp import cli
-from backread_exp.report import find_runs
+from backread_exp.report import find_runs, report
 from backread_exp.run import RUN_INFO, RunError
+from backread_exp.trace import Trace, TraceWriter
 
 
-def make_run(runs: Path, run_id: str) -> Path:
+def one_trace(run_id: str, model: str = "fake") -> Trace:
+    answer = trace("summary", "c1", 0, "q1", "decision_override", 1.0, model=model)
+    return replace(answer, run_id=run_id)
+
+
+def make_run(runs: Path, run_id: str, *, answered: bool = True) -> Path:
+    """A run directory with its `run.json` and, if `answered`, one trace."""
     run_dir = runs / run_id
     run_dir.mkdir(parents=True)
     (run_dir / RUN_INFO).write_text("{}")
+    if answered:
+        with TraceWriter(run_dir) as writer:
+            writer.write(replace(one_trace(run_id), context_ref=writer.store_context("")))
     return run_dir
 
 
@@ -34,6 +46,22 @@ def test_the_other_runs_are_optional(tmp_path: Path) -> None:
     make_run(tmp_path, "main-fake")
     runs = find_runs(tmp_path)
     assert (runs.summary_rerun, runs.second_model) == ((), ())
+
+
+def test_a_run_with_no_traces_is_left_out(tmp_path: Path) -> None:
+    make_run(tmp_path, "main-claude-haiku-5-5", answered=False)
+    with pytest.raises(RunError, match="no main run"):
+        find_runs(tmp_path)
+
+
+def test_traces_that_cannot_be_one_run_are_refused_by_name(tmp_path: Path) -> None:
+    make_run(tmp_path, "main-a")
+    second = make_run(tmp_path, "main-b", answered=False)
+    with TraceWriter(second) as writer:
+        other = one_trace("main-b", model="another-model")
+        writer.write(replace(other, context_ref=writer.store_context("")))
+    with pytest.raises(RunError, match="main-a, main-b: a run has one reader model"):
+        report(tmp_path, tmp_path / "out")
 
 
 def test_no_main_run_is_refused(tmp_path: Path) -> None:

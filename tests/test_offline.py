@@ -5,6 +5,7 @@ Integration tests: loading the cases needs tiktoken's `cl100k_base` file, so the
 `make verify` and `make test`.
 """
 
+import hashlib
 import os
 import shutil
 import socket
@@ -19,7 +20,7 @@ from backread_exp.arms import ARMS, Arm
 from backread_exp.compact import BUDGETS
 from backread_exp.dataset import load_practice
 from backread_exp.grid import SECOND_MODEL_ARMS
-from backread_exp.offline import FAKE_MEMORY
+from backread_exp.offline import FAKE_MEMORY, OUT_DIR
 from backread_exp.run import REPO_ROOT, grid
 from backread_exp.sample import QuestionSet, read_manifest, select
 from backread_exp.trace import read_contexts, read_traces
@@ -39,13 +40,15 @@ CHARTS = (
 )
 
 
-def tracked_state() -> dict[str, int]:
-    """Every file under the repository's `results/` and `data/`, with its size, cache aside."""
+def tracked_state() -> dict[str, str]:
+    """Every file under the repository's `results/` and `data/` with a hash of its content: the
+    offline run's default output included, the other caches aside."""
     return {
-        str(path.relative_to(REPO_ROOT)): path.stat().st_size
+        str(path.relative_to(REPO_ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
         for top in ("results", "data")
         for path in (REPO_ROOT / top).rglob("*")
-        if path.is_file() and "cache" not in path.relative_to(REPO_ROOT).parts
+        if path.is_file()
+        and ("cache" not in path.relative_to(REPO_ROOT).parts or path.is_relative_to(OUT_DIR))
     }
 
 

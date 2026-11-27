@@ -10,7 +10,8 @@ It runs the steps a real run takes, in order, each through the same code:
 2. **Runs** against `AnsweringFake` (`backread_exp.grid`), reading those memories, under
    `<out>/runs/`: the main run (`main-fake`, every arm), the second `summary` run
    (`summary-rerun-fake`) and the second-model run (`second-model-fake`, its four arms on the
-   second-model question set). Each prints its estimate, priced as the real model, first.
+   second-model question set). Each prints its estimate first, priced as the main model, as
+   every fake run is.
 3. **Report** (`backread_exp.report`): `summary.json`, `tables.md` and `charts/` under `<out>`.
 
 Nothing is written to `results/` or `data/memories/`, and no ledger entry is made. Rerunning picks
@@ -31,7 +32,7 @@ from backread_exp import grid, report
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.compact import BUDGETS
 from backread_exp.memories import produce, select_cases, todo
-from backread_exp.run import GATES_FILE, PILOT_CASES, REPO_ROOT, RunError
+from backread_exp.run import PILOT_CASES, REPO_ROOT, RunError
 from backread_exp.sample import QuestionSet
 
 OUT_DIR = REPO_ROOT / "data" / "cache" / "offline"
@@ -107,17 +108,16 @@ def make_memories(cases: int, files: MemoryFiles) -> int:
 def run_args(
     arms: tuple[Arm, ...], question_set: QuestionSet, run_id: str, cases: int, out: Path
 ) -> argparse.Namespace:
-    """What `run --model fake` would parse for one of the offline runs."""
-    return argparse.Namespace(
-        arms=list(arms),
-        cases=cases,
-        model=grid.FAKE,
-        max_usd=None,
-        effort=None,
-        question_set=question_set,
-        run_id=run_id,
-        concurrency=grid.DEFAULT_CONCURRENCY,
-        runs_dir=out / "runs",
-        gates=GATES_FILE,
-        memories=out / "memories",
+    """One offline run's arguments, parsed by the real `run` parser so they stay in step with it.
+
+    `--max-usd` is required there but a fake run spends nothing and opens no spend guard.
+    """
+    root = argparse.ArgumentParser()
+    grid.add_parsers(root.add_subparsers())
+    return root.parse_args(
+        [
+            *("run", "--model", grid.FAKE, "--arms", *arms, "--cases", str(cases)),
+            *("--max-usd", "1", "--set", question_set, "--run-id", run_id),
+            *("--runs-dir", str(out / "runs"), "--memories", str(out / "memories")),
+        ]
     )
