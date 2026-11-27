@@ -2,13 +2,17 @@
 
 Compares PLAN.md in the working tree with PLAN.md at the tag. Everything above the `## Deviations`
 heading must be unchanged, and every Deviations entry at the tag must still be there (only the
-`- None yet.` placeholder may go). Before the tag exists the plan isn't frozen yet, so the check
-passes. A shallow clone may be missing the tag, so the check refuses to run in one rather than
-pass by mistake.
+`- None yet.` placeholder may go).
+
+The check fails closed: the tag must exist and point at `FROZEN_AT`, the commit it was made on.
+A missing tag (deleted on the remote, or a `--no-tags` or shallow clone) or a moved one fails
+rather than letting an edit through. `--frozen-at` replaces that commit, for tests that build
+their own repositories.
 
 Run from anywhere inside the repository: `uv run python scripts/check_plan_frozen.py`.
 """
 
+import argparse
 import difflib
 import subprocess
 import sys
@@ -16,6 +20,8 @@ from pathlib import Path
 
 TAG = "plan-frozen"
 TAG_REF = f"refs/tags/{TAG}"
+FROZEN_AT = "7d799495057287e81d9ac082d4b90222d4555533"
+"""The commit `plan-frozen` was made on: the merge of the pull request that froze PLAN.md."""
 PLAN = "PLAN.md"
 DEVIATIONS = "## Deviations"
 PLACEHOLDER = "- None yet."
@@ -45,13 +51,23 @@ def removed_deviations(before: list[str], after: list[str]) -> list[str]:
     ]
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check that PLAN.md is still frozen.")
+    parser.add_argument("--frozen-at", default=FROZEN_AT, help="the commit the tag must point at")
+    frozen_at = parser.parse_args(argv).frozen_at
+
     if git("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
         print(f"check_plan_frozen: needs a full clone with tags (not shallow) to find {TAG}")
         return 1
-    if git("rev-parse", "--quiet", "--verify", f"{TAG_REF}^{{commit}}").returncode != 0:
-        print(f"check_plan_frozen: no {TAG} tag yet, so {PLAN} is not frozen")
-        return 0
+    tagged = git("rev-parse", "--quiet", "--verify", f"{TAG_REF}^{{commit}}")
+    if tagged.returncode != 0:
+        print(f"check_plan_frozen: the {TAG} tag is missing; it must point at {frozen_at}.")
+        print(f"Fetch it with `git fetch origin tag {TAG}`.")
+        return 1
+    if tagged.stdout.strip() != frozen_at:
+        print(f"check_plan_frozen: {TAG} points at {tagged.stdout.strip()}, not {frozen_at}.")
+        print("The tag must not move once PLAN.md is frozen.")
+        return 1
 
     root = Path(git("rev-parse", "--show-toplevel").stdout.strip())
     at_tag = git("show", f"{TAG_REF}:{PLAN}")

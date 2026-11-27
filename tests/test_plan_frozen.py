@@ -46,9 +46,12 @@ def git(repo: Path, *args: str) -> None:
     )
 
 
-def check(repo: Path) -> subprocess.CompletedProcess[str]:
+def check(repo: Path, frozen_at: str | None) -> subprocess.CompletedProcess[str]:
+    """Run the check in `repo`, expecting the tag at `frozen_at`, or at the script's own
+    `FROZEN_AT` when None."""
+    args = [] if frozen_at is None else ["--frozen-at", frozen_at]
     return subprocess.run(
-        [sys.executable, str(SCRIPT)],
+        [sys.executable, str(SCRIPT), *args],
         cwd=repo,
         capture_output=True,
         text=True,
@@ -75,49 +78,81 @@ def repo(tmp_path: Path) -> Path:
     return repo
 
 
-def freeze(repo: Path) -> None:
+def head(repo: Path) -> str:
+    result = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+    )
+    return result.stdout.strip()
+
+
+def freeze(repo: Path) -> str:
+    """Tag HEAD `plan-frozen` and return the commit it points at."""
     git(repo, "tag", "plan-frozen")
+    return head(repo)
 
 
-def test_passes_before_the_tag_exists(repo: Path) -> None:
-    (repo / "PLAN.md").write_text(PLAN.replace("Something", "Anything"))
-    result = check(repo)
-    assert result.returncode == 0, result.stdout
-    assert "not frozen" in result.stdout
+def test_fails_when_the_tag_is_missing(repo: Path) -> None:
+    # A `--no-tags` clone, or the tag deleted on the remote, must not pass as "not frozen yet".
+    result = check(repo, head(repo))
+    assert result.returncode == 1
+    assert "missing" in result.stdout
+
+
+def test_fails_when_the_tag_has_moved(repo: Path) -> None:
+    frozen_at = freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
+    git(repo, "commit", "-q", "-am", "edit")
+    git(repo, "tag", "-f", "plan-frozen")
+    result = check(repo, frozen_at)
+    assert result.returncode == 1
+    assert f"not {frozen_at}" in result.stdout
+
+
+def test_fails_when_the_tag_is_not_at_the_recorded_commit(repo: Path) -> None:
+    # Without --frozen-at the tag must point at the script's FROZEN_AT, which no test repo has.
+    freeze(repo)
+    result = check(repo, None)
+    assert result.returncode == 1
+    assert "7d799495057287e81d9ac082d4b90222d4555533" in result.stdout
+
+
+def test_an_annotated_tag_at_the_recorded_commit_passes(repo: Path) -> None:
+    git(repo, "tag", "-a", "plan-frozen", "-m", "freeze")
+    assert check(repo, head(repo)).returncode == 0
 
 
 def test_passes_when_unchanged(repo: Path) -> None:
-    freeze(repo)
-    assert check(repo).returncode == 0
+    frozen_at = freeze(repo)
+    assert check(repo, frozen_at).returncode == 0
 
 
 def test_passes_when_only_deviations_change(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
-    assert check(repo).returncode == 0
+    assert check(repo, frozen_at).returncode == 0
 
 
 def test_fails_when_a_line_above_deviations_changes(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
-    result = check(repo)
+    result = check(repo, frozen_at)
     assert result.returncode == 1
     assert "+1. Something else passes." in result.stdout
 
 
 def test_fails_when_a_committed_change_is_checked_out(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("# Plan", "# Plan, revised"))
     git(repo, "commit", "-q", "-am", "edit")
-    assert check(repo).returncode == 1
+    assert check(repo, frozen_at).returncode == 1
 
 
 def test_fails_when_a_recorded_deviation_is_removed(repo: Path) -> None:
     (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
     git(repo, "commit", "-q", "-am", "deviation")
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN)
-    result = check(repo)
+    result = check(repo, frozen_at)
     assert result.returncode == 1
     assert "- 2026-12-01: fewer cases." in result.stdout
 
@@ -125,36 +160,36 @@ def test_fails_when_a_recorded_deviation_is_removed(repo: Path) -> None:
 def test_passes_when_deviations_are_added_after_recorded_ones(repo: Path) -> None:
     (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
     git(repo, "commit", "-q", "-am", "deviation")
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(
         PLAN.replace("- None yet.", "- 2026-12-01: fewer cases.\n- 2026-12-02: Sonnet at high.")
     )
-    assert check(repo).returncode == 0
+    assert check(repo, frozen_at).returncode == 0
 
 
 def test_compares_against_the_tag_not_a_same_named_ref(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
     git(repo, "commit", "-q", "-am", "edit")
     # `plan-frozen` alone would resolve to refs/plan-frozen before refs/tags/plan-frozen.
     git(repo, "update-ref", "refs/plan-frozen", "HEAD")
-    assert check(repo).returncode == 1
+    assert check(repo, frozen_at).returncode == 1
 
 
 def test_fails_when_the_deviations_heading_is_removed(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("## Deviations\n", ""))
-    assert check(repo).returncode == 1
+    assert check(repo, frozen_at).returncode == 1
 
 
 def test_fails_when_plan_is_deleted(repo: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").unlink()
-    assert check(repo).returncode == 1
+    assert check(repo, frozen_at).returncode == 1
 
 
 def test_refuses_a_shallow_clone(repo: Path, tmp_path: Path) -> None:
-    freeze(repo)
+    frozen_at = freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- A later note."))
     git(repo, "commit", "-q", "-am", "second")
     shallow = tmp_path / "shallow"
@@ -163,7 +198,7 @@ def test_refuses_a_shallow_clone(repo: Path, tmp_path: Path) -> None:
         check=True,
         capture_output=True,
     )
-    result = check(shallow)
+    result = check(shallow, frozen_at)
     assert result.returncode == 1
     assert "shallow" in result.stdout
 
