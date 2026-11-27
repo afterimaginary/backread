@@ -52,7 +52,7 @@ from compactbench.providers import (
 )
 from compactbench.providers.anthropic import MIN_MAX_TOKENS as ANTHROPIC_MIN_MAX_TOKENS
 
-from backread_exp.compact import BUDGETS, response_usage
+from backread_exp.compact import BUDGETS
 from backread_exp.model import Effort, Model, Reply, Usage, retry_delay
 
 PROJECT_CAP_USD = 100.0
@@ -583,7 +583,16 @@ class GuardedProvider(Provider):
                     request.model, prompt_tokens=bound, max_output_tokens=max_output
                 ) as call:
                     response = await self.inner.complete(request)
-                    call.record(response_usage(response))
+                    # CompactBench's Anthropic provider reports the uncached input as
+                    # `prompt_tokens` and the cache counts in `raw`.
+                    call.record(
+                        Usage(
+                            input=response.prompt_tokens,
+                            cache_write=int(response.raw.get("cache_creation_input_tokens") or 0),
+                            cache_read=int(response.raw.get("cache_read_input_tokens") or 0),
+                            output=response.completion_tokens,
+                        )
+                    )
                 return response
             except anthropic.InternalServerError as error:
                 # 429s are already retried inside CompactBench's provider.

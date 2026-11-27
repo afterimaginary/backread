@@ -22,6 +22,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import aclosing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TextIO
@@ -69,6 +70,8 @@ class Todo:
     start: int
     previous: CompactionArtifact | None
     """The saved artifact of the cycle before `start`; `None` when starting at cycle 0."""
+    remade: tuple[int, ...] = ()
+    """Cycles after `start` already saved, which are made again and overwritten."""
 
     @property
     def cycles(self) -> int:
@@ -81,13 +84,17 @@ def todo(case: Case, budget: int, files: MemoryFiles) -> Todo | None:
     The chain resumes at the first missing cycle. Any later cycle already saved is made again,
     since it was compacted from a chain that no longer holds.
     """
-    for position, cycle in enumerate(case.cycles):
-        if not files.path(case.case_id, budget, cycle.index).exists():
-            if position == 0:
-                return Todo(case, 0, None)
-            before = case.cycles[position - 1].index
-            return Todo(case, position, load_artifact(files.path(case.case_id, budget, before)))
-    return None
+    saved = [files.path(case.case_id, budget, cycle.index).exists() for cycle in case.cycles]
+    if all(saved):
+        return None
+    start = saved.index(False)
+    remade = tuple(
+        cycle.index for cycle, done in zip(case.cycles[start:], saved[start:], strict=True) if done
+    )
+    if start == 0:
+        return Todo(case, 0, None, remade)
+    before = files.path(case.case_id, budget, case.cycles[start - 1].index)
+    return Todo(case, start, load_artifact(before), remade)
 
 
 def save_memory(memory: Memory, files: MemoryFiles) -> Path:
@@ -100,7 +107,6 @@ def save_memory(memory: Memory, files: MemoryFiles) -> Path:
         "model": COMPACTOR_MODEL,
         "text": memory.text,
         "tokens": memory.tokens,
-        "calls": memory.calls,
         "usage": asdict(memory.usage),
         "artifact": memory.artifact.model_dump(mode="json", by_alias=True),
     }
@@ -150,15 +156,19 @@ async def produce(
 ) -> int:
     """Make and save every memory `todos` need; return how many were saved.
 
-    Up to `concurrency` cases run at once. The first error stops the rest; every memory saved
-    before it stays on disk.
+    Up to `concurrency` cases run at once. After the first error no new call starts, but calls
+    already in flight finish and their memories are saved, since they may have been billed. Then
+    the first error is raised, a `SpendError` before any other.
     """
     limit = asyncio.Semaphore(concurrency)
     saved = 0
+    stopped = False
 
     async def one(item: Todo) -> None:
-        nonlocal saved
+        nonlocal saved, stopped
         async with limit:
+            if stopped:
+                return
             memories = produce_memories(
                 item.case,
                 budget=budget,
@@ -166,19 +176,22 @@ async def produce(
                 start=item.start,
                 previous=item.previous,
             )
-            async for memory in memories:
-                save_memory(memory, files)
-                saved += 1
-                on_saved(memory)
+            try:
+                async with aclosing(memories):
+                    async for memory in memories:
+                        save_memory(memory, files)
+                        saved += 1
+                        on_saved(memory)
+                        if stopped:
+                            return
+            except Exception:
+                stopped = True
+                raise
 
-    try:
-        async with asyncio.TaskGroup() as group:
-            for item in todos:
-                group.create_task(one(item))
-    except ExceptionGroup as errors:
-        if len(errors.exceptions) == 1:
-            raise errors.exceptions[0] from None
-        raise
+    results = await asyncio.gather(*(one(item) for item in todos), return_exceptions=True)
+    errors = [result for result in results if isinstance(result, BaseException)]
+    if errors:
+        raise next((e for e in errors if isinstance(e, SpendError)), errors[0])
     return saved
 
 
@@ -190,7 +203,9 @@ def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") 
         "memories",
         help="produce the compacted memories the arms read",
         description="Run sectioned-summary over the first N cases in case order and save each "
-        "memory under data/memories/. Memories already saved are skipped.",
+        "memory under data/memories/. Memories already saved are skipped. The run is named "
+        "memories-<budget>-<N>-cases, and --max-usd caps everything spent under that name, "
+        "earlier attempts at the same run included.",
     )
     parser.add_argument(
         "--cases", type=_positive_int, required=True, help="how many cases, in case order"
@@ -291,6 +306,14 @@ def print_estimate(
         f"${projected.usd:.4f}",
         file=out,
     )
+    for item in todos:
+        if item.remade:
+            cycles = ", ".join(str(cycle) for cycle in item.remade)
+            print(
+                f"  {item.case.case_id}: cycle {item.case.cycles[item.start].index} is missing, so "
+                f"saved cycles {cycles} are made again",
+                file=out,
+            )
 
 
 def _positive_int(text: str) -> int:

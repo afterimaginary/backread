@@ -114,7 +114,6 @@ def test_saves_one_file_per_cycle(tmp_path: Path) -> None:
         assert record["model"] == COMPACTOR_MODEL
         assert f"case fact from cycle {cycle}" in record["text"]
         assert 0 < record["tokens"] <= BUDGET
-        assert record["calls"] == 1
         assert record["usage"]["input"] > 0
         assert record["usage"]["output"] > 0
         assert set(record["usage"]) == {"input", "cache_write", "cache_read", "output"}
@@ -277,3 +276,65 @@ def test_a_paid_run_needs_max_usd(tmp_path: Path) -> None:
     )
 
     assert status == 2
+
+
+class FailsWhileAnotherCallIsInFlight(Provider):
+    """The first call fails once the second has started; the second finishes after that."""
+
+    key = "fails-while-another-is-in-flight"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.second_started = asyncio.Event()
+        self.first_failed = asyncio.Event()
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        self.calls += 1
+        if self.calls == 1:
+            await self.second_started.wait()
+            self.first_failed.set()
+            raise RuntimeError("the first call failed")
+        if self.calls == 2:
+            self.second_started.set()
+            await self.first_failed.wait()
+        return CompletionResponse(
+            text="- a fact", prompt_tokens=10, completion_tokens=5, model=request.model
+        )
+
+
+def test_an_error_lets_calls_in_flight_finish_and_starts_no_more(tmp_path: Path) -> None:
+    first, second = ordered_cases(load_practice())[:2]
+    files = MemoryFiles(tmp_path / "memories")
+    items = [todo(case, BUDGET, files) for case in (first, second)]
+    provider = FailsWhileAnotherCallIsInFlight()
+
+    with pytest.raises(RuntimeError, match="the first call failed"):
+        asyncio.run(
+            produce(
+                [item for item in items if item],
+                budget=BUDGET,
+                provider=provider,
+                files=files,
+                concurrency=2,
+            )
+        )
+
+    # The second case's call was in flight: its memory is kept, and nothing after it is asked.
+    assert provider.calls == 2
+    assert files.path(second.case_id, BUDGET, 0).exists()
+    assert not files.path(second.case_id, BUDGET, 1).exists()
+    assert not files.path(first.case_id, BUDGET, 0).exists()
+
+
+def test_the_estimate_names_saved_cycles_that_are_made_again(tmp_path: Path) -> None:
+    case = first_case()
+    files = MemoryFiles(tmp_path / "memories")
+    produce_case(case, files, MockProvider(responses=stub_summaries()))
+    files.path(case.case_id, BUDGET, 2).unlink()
+
+    item = todo(case, BUDGET, files)
+    _, out = run(["--cases", "1", "--budget", "1024", "--estimate"], files=files)
+
+    assert item is not None
+    assert (item.start, item.remade) == (2, (3, 4))
+    assert f"{case.case_id}: cycle 2 is missing, so saved cycles 3, 4 are made again" in out

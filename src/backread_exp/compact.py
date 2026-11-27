@@ -8,19 +8,13 @@ that the memories match the text the runner itself shows its reader. See docs/co
 The compactor makes one model call per cycle, so a case costs 5 calls per budget.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import ClassVar
 
 import anthropic
 from compactbench.compactors.sectioned_summary import SectionedSummaryCompactor
 from compactbench.contracts import CompactionArtifact, CompactionRequest
-from compactbench.providers import (
-    AnthropicProvider,
-    CompletionRequest,
-    CompletionResponse,
-    Provider,
-)
+from compactbench.providers import AnthropicProvider, Provider
 from compactbench.rendering import render_artifact
 from compactbench.tokens import count_tokens, head_tokens
 
@@ -44,9 +38,7 @@ class Memory:
     tokens: int
     """`cl100k_base` tokens in `text`; never more than `budget`."""
     usage: Usage
-    """What the compactor's model calls for this cycle used, summed."""
-    calls: int
-    """The compactor's model calls for this cycle: 1 for `sectioned-summary`."""
+    """What the compactor's one model call for this cycle used."""
     artifact: CompactionArtifact
     """The compactor's own output, which the next cycle's request carries."""
 
@@ -58,7 +50,7 @@ async def produce_memories(
     provider: Provider,
     start: int = 0,
     previous: CompactionArtifact | None = None,
-) -> AsyncIterator[Memory]:
+) -> AsyncGenerator[Memory]:
     """Compact the cycles of `case` in order, from `start`, and yield one memory per cycle.
 
     Each cycle's request holds the previous cycle's artifact and only the turns since, as in
@@ -68,8 +60,7 @@ async def produce_memories(
     """
     if (start == 0) != (previous is None):
         raise ValueError("pass the previous cycle's artifact exactly when starting after cycle 0")
-    recorder = UsageRecorder(provider)
-    compactor = SectionedSummaryCompactor(recorder, COMPACTOR_MODEL)
+    compactor = SectionedSummaryCompactor(provider, COMPACTOR_MODEL)
     try:
         for cycle in case.cycles[start:]:
             request = CompactionRequest(
@@ -80,15 +71,13 @@ async def produce_memories(
             )
             artifact = await compactor.compact(request)
             text = head_tokens(render_artifact(artifact), budget)
-            usages = recorder.take()
             yield Memory(
                 case_id=case.case_id,
                 cycle=cycle.index,
                 budget=budget,
                 text=text,
                 tokens=count_tokens(text),
-                usage=sum_usage(usages),
-                calls=len(usages),
+                usage=compactor_usage(artifact),
                 artifact=artifact,
             )
             previous = artifact
@@ -96,51 +85,19 @@ async def produce_memories(
         await compactor.aclose()
 
 
-def response_usage(response: CompletionResponse) -> Usage:
-    """A CompactBench response's usage, split the way it is priced.
+def compactor_usage(artifact: CompactionArtifact) -> Usage:
+    """The usage `sectioned-summary` records in its artifact for its one call.
 
-    CompactBench's Anthropic provider reports the uncached input as `prompt_tokens` and the cache
-    counts in `raw`.
+    It records the provider's input and output tokens. The compactor sends no cached prefix, so
+    nothing is read from or written to the cache.
     """
+    metadata = artifact.method_metadata
     return Usage(
-        input=response.prompt_tokens,
-        cache_write=int(response.raw.get("cache_creation_input_tokens") or 0),
-        cache_read=int(response.raw.get("cache_read_input_tokens") or 0),
-        output=response.completion_tokens,
+        input=int(metadata["prompt_tokens"]),
+        cache_write=0,
+        cache_read=0,
+        output=int(metadata["completion_tokens"]),
     )
-
-
-def sum_usage(usages: list[Usage]) -> Usage:
-    return Usage(
-        input=sum(u.input for u in usages),
-        cache_write=sum(u.cache_write for u in usages),
-        cache_read=sum(u.cache_read for u in usages),
-        output=sum(u.output for u in usages),
-    )
-
-
-class UsageRecorder(Provider):
-    """Passes requests to `inner` and keeps each response's usage until `take` is called."""
-
-    key: ClassVar[str] = "usage-recorder"
-
-    def __init__(self, inner: Provider) -> None:
-        self.inner = inner
-        self._usages: list[Usage] = []
-
-    @property
-    def endpoint_kind(self) -> str:
-        return self.inner.endpoint_kind
-
-    async def complete(self, request: CompletionRequest) -> CompletionResponse:
-        response = await self.inner.complete(request)
-        self._usages.append(response_usage(response))
-        return response
-
-    def take(self) -> list[Usage]:
-        """The usages recorded since the last call, which are then forgotten."""
-        usages, self._usages = self._usages, []
-        return usages
 
 
 class CompactorAnthropicProvider(AnthropicProvider):
