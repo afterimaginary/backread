@@ -2,13 +2,13 @@
 
 One Claude Code session, run to a compaction with [the plugin](plugin.md) loaded, then asked about details the summary had dropped. The agent searched with `backread` after reading the hook's line, found them, and answered correctly.
 
-- **Claude Code** 2.1.327, model Sonnet 5.5 (`claude-sonnet-5-5`), run on 2026-11-27.
+- **Claude Code** 2.1.327, model Sonnet 5.5 (`claude-sonnet-5-5`), run on 2026-11-27 (UTC).
 - **The plugin** from this repository, loaded with `--plugin-dir plugin`; its hook sentence is still `search-nudged`'s.
-- **Cost:** about $0.28 for the five turns.
+- **Cost:** about $0.10 for the whole session, the total Claude Code reported after the last turn.
 
 ## The session
 
-An empty scratch folder and a new Claude Code config folder, so no other settings, plugins, memory or CLAUDE.md files loaded. Each turn was a headless `claude -p` run resuming the same session, with `backread`, `Write`, `Edit` and `Read` allowed:
+An empty scratch folder and a new Claude Code config folder, so no user settings, memory or other installed plugins loaded (Claude Code's built-in plugins still did), and `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` kept CLAUDE.md files out. Each turn was a headless `claude -p` run resuming the same session, with `backread`, `Write`, `Edit` and `Read` allowed:
 
 1. A request for a static site's `index.html`, carrying three details to keep in mind but not write down: the staging server listens on port 8437, the deploy key belongs to Ines Okafor, and the release freeze starts on 12 December.
 2. Add a dark `style.css` and link it.
@@ -27,7 +27,7 @@ The details were only ever in the first user message, never in a file, so they c
 
 ## Excerpt
 
-Turns 4 and 5, rendered from the session's JSON output and transcript: the bracketed line stands for the compaction record, and the hook line is the text Claude Code added to the context. Paths, the session id and the project folder are replaced as in the [transcript fixtures](transcript-format.md#what-was-changed); nothing else is changed.
+Turns 4 and 5, rendered from the session's JSON output and transcript: the bracketed line stands for the compaction record, and the hook line is the text Claude Code added to the context. Paths, the session id and the project folder are replaced as in the [transcript fixtures](transcript-format.md#what-was-changed), and the new config folder is written as `~/.claude`; nothing else is changed.
 
 ```text
 ❯ /compact Keep only the file layout and styling. Drop the notes I gave you about servers, people and dates.
@@ -58,6 +58,6 @@ Turns 4 and 5, rendered from the session's JSON output and transcript: the brack
 
 ## Notes
 
-- **Claude Code's summary points at the transcript too.** In 2.1.327 the summary ends with "If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at:" and the transcript's path. The agent used `backread` instead here, but without the plugin it could read the raw JSONL file. This run doesn't show how often it would, or what that costs.
-- **The hook sentence names `<context>`**, the tag the experiment's prompts wrap the memory in. Claude Code's summary has no such tag; the agent understood it anyway. The sentence changes when the report picks the best arm.
+- **Claude Code's summary points at the transcript too.** In 2.1.327 the summary includes, near its end, "If you need specific details from before compaction (like exact code snippets, error messages, or content you generated), read the full transcript at:" and the transcript's path. The agent used `backread` instead here, but without the plugin it could read the raw JSONL file. This run doesn't show how often it would, or what that costs.
+- **The hook sentence names `<context>`**, the tag the experiment's prompts wrap the memory in. Claude Code's summary has no such tag; the agent searched anyway. The sentence changes when the report picks the best arm.
 - **One session, one model, an easy question.** It shows the pieces work together in a real session; it is not a measure of how often an agent searches or how well. That is what the experiment is for.
