@@ -18,6 +18,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Recently Done
 
 - `backread` finds transcripts in projects with long paths: Claude Code 2.1.327 cuts folder names past 200 characters and adds a hash of the path, and writes `--` for an emoji; backread now does the same, including Claude Code's fallback to a folder with the same prefix and a matching `cwd` (#71)
+- The plugin tried in a real compacted session on Claude Code 2.1.327: after the hook's line the agent searched once and found the dropped details, with a scrubbed excerpt ([trial session](docs/trial-session.md)) (#33)
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
 - The memories estimate uses the pilot's measured output per budget and input ratio, and matches the pilot spend it was fitted on within 1% (#65)
 - `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)

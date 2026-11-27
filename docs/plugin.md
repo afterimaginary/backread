@@ -35,6 +35,10 @@ The first sentence is `NUDGE` in [`src/backread/hook.py`](../src/backread/hook.p
 
 The rest names this session's transcript, from the hook's `transcript_path` input, so `backread` reads this session even when another one in the same folder wrote last. When the whole path would make the line too long, the project folder is written as `*` and the path is quoted; `backread` expands the `*` to the one folder holding that session. When that is too long too, the line leaves the transcript out and `backread` falls back to the newest transcript for the folder.
 
+## In a real session
+
+[One compacted session](trial-session.md) with the plugin loaded, on Claude Code 2.1.327: after the hook's line, the agent searched once with `backread` and found the details the summary had dropped.
+
 ## How the bundled copy works
 
 `plugin/lib/backread` is a symlink to `src/backread`. When Claude Code installs the plugin it copies `plugin/` into its plugin cache and replaces a symlink to elsewhere in the marketplace with the files it points at, so the installed plugin carries the package. `plugin/scripts/run` finds the Python and runs a module of that copy with `python -I`, so modules in the working directory, `PYTHONPATH` and user site-packages can't load in its place.
