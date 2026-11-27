@@ -47,7 +47,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from types import TracebackType
+from types import MappingProxyType, TracebackType
 from typing import IO, Any, ClassVar, Self
 
 import anthropic
@@ -797,6 +797,21 @@ MEMORY_TOKENS = {
 """The memory each arm shows, at its full budget."""
 
 
+READER_OUTPUT: Mapping[str, int] = MappingProxyType(
+    {
+        "floor": 70,
+        "summary": 160,
+        "summary-big": 260,
+        "search": 250,
+        "search-nudged": 220,
+        "ceiling": 380,
+    }
+)
+"""Mean output tokens per reader request, thinking included, rounded to tens. Measured on
+`claude-haiku-5-5` at effort `high` before the pilot: 24 questions per arm, the second-model
+question set on the pilot's 3 cases (see PLAN.md, Deviations)."""
+
+
 @dataclass(frozen=True, slots=True)
 class Assumptions:
     """Rough sizes for estimating a run before anything is measured. The pilot replaces them.
@@ -811,14 +826,16 @@ class Assumptions:
     """System prompt, question and answer instruction."""
     tool_definition: int = 300
     """The search tool's definition, plus the API's tool-use system prompt."""
-    output_per_request: int = 800
-    """Thinking and answer, at the main run's effort."""
+    output_per_request: Mapping[str, int] = READER_OUTPUT
+    """Output tokens per request in each arm, thinking and answer, at the main run's effort."""
     search_result: int = 550
     """One search call and its result: at most 1,600 characters of snippets, plus overhead."""
     searches: int = 1
-    """Searches per question in `search`, where the reader is told only that the tool exists."""
+    """Tool rounds per question in `search`, where the reader is told only that the tool exists:
+    the requests past the first. Measured 0.67, rounded up."""
     searches_nudged: int = 2
-    """Searches per question in `search-nudged`."""
+    """Tool rounds per question in `search-nudged`. Measured 1.75: about four searches a question,
+    often several in one reply."""
     questions_per_cache_prefix: int = 19
     """`ceiling` questions sharing one cached conversation: the first writes it, the rest read."""
 
@@ -838,7 +855,7 @@ def assumed_question(
         raise ValueError(f"unknown arm {arm!r}; arms are {', '.join(ARMS)}")
     a = assumptions or Assumptions()
     ratio = a.tokenizer_ratio
-    output = a.output_per_request
+    output = a.output_per_request[arm]
     if arm == "ceiling":
         conversation = conversation_tokens * ratio
         share = 1 / a.questions_per_cache_prefix
