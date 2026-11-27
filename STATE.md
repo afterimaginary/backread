@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. Still to come: the hook's final sentence from that, and the README.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. The README leads with the finding and the main chart. Still to come: the hook's final sentence from that, and the pre-publication check.
 
 ## Features
 
@@ -13,10 +13,11 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 - [x] Pilot run on 3 cases (Milestone 2)
 - [x] Full run and `REPORT.md` (Milestone 3)
 - [ ] `backread` command and Claude Code plugin (Milestone 4): both built; the hook's sentence waits for the report
-- [ ] README with the finding and the chart (Milestone 5)
+- [x] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
 
+- [README](README.md): the finding and the main chart first, then the six arms, the four hypotheses with their numbers, one gallery trace, how to rerun the analysis for free and the models under a cap, what it cost, and the tool with its install, a real session and its limits (#34)
 - `REPORT.md`'s prose: the headline, method, what each verdict means, cost (with the ledger-vs-traced gap explained, now printed by the `spend` block), the second model, the tool, limitations and next steps; it names `search`, not `search-nudged`, as the arm to ship (#27)
 - The five gallery picks, one per pattern, each the first candidate to meet a stated condition, rendered in `results/gallery.md`; picks now carry a `picked` sentence beside `why` ([gallery](docs/gallery.md#the-five-picks)) (#26)
 - `make report` regenerates every number, table and chart: `REPORT.md` holds generated blocks (results with intervals, verdicts, cost, ledger spend, chart links, gallery) between `<!-- generated:NAME -->` markers that the report rewrites, with prose outside; the tables, charts and summary are committed, and `make verify` fails if `make report` would change them. The flip rate now sits next to every result that depends on summary state (#25)
@@ -58,7 +59,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 ## Up Next
 
 1. Set the hook's sentence to `search`'s neutral wording, the arm the report names (#32)
-2. README with the finding and the chart (#34), then the pre-publication check (#35)
+2. The pre-publication check (#35)
 
 ## Needs Your Decision
 
