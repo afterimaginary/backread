@@ -6,6 +6,7 @@ from typing import Any
 
 import anthropic
 import pytest
+from anthropic.lib.credentials import AccessToken
 from anthropic.types import MessageParam, ToolParam
 from grid_fixtures import CASES, QUESTIONS_PER_CYCLE, Memories, NoMemories, case, entries
 
@@ -18,6 +19,7 @@ from backread_exp.estimate import (
     best_counter,
     estimate_run,
     format_estimate,
+    has_credentials,
 )
 from backread_exp.model import Effort
 from backread_exp.run import grid
@@ -174,7 +176,8 @@ def test_best_counter_falls_back_to_characters_when_the_api_errors() -> None:
 
 @pytest.mark.usefixtures("no_credentials")
 def test_best_counter_falls_back_to_characters_when_the_sdk_finds_no_credentials() -> None:
-    """The real SDK raises a `TypeError`, not an `AnthropicError`, when it finds no credentials."""
+    """The real SDK builds a client with no credentials; the check catches that before a request,
+    which would raise a bare `TypeError`."""
     said: list[str] = []
     assert isinstance(best_counter(MODEL, say=said.append), CharCounter)
     assert said == [
@@ -182,9 +185,12 @@ def test_best_counter_falls_back_to_characters_when_the_sdk_finds_no_credentials
     ]
 
 
-def test_best_counter_does_not_hide_other_type_errors() -> None:
-    def broken() -> anthropic.Anthropic:
-        raise TypeError("unexpected keyword argument")
+@pytest.mark.usefixtures("no_credentials")
+def test_has_credentials_sees_what_the_sdk_found() -> None:
+    assert not has_credentials(anthropic.Anthropic())
+    assert has_credentials(anthropic.Anthropic(auth_token="a token"))
 
-    with pytest.raises(TypeError, match="unexpected keyword"):
-        best_counter(MODEL, client=broken, say=print)
+    def provider(*, force_refresh: bool = False) -> AccessToken:
+        return AccessToken("a token")
+
+    assert has_credentials(anthropic.Anthropic(credentials=provider))
