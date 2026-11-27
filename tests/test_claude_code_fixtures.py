@@ -1,7 +1,8 @@
 """Checks the captured Claude Code transcripts: nothing personal in them, versions recorded.
 
-Fixtures are public, so any file under `tests/fixtures/` that holds a home path, an email address
-or a hostname fails here. Each Claude Code fixture folder is named for the version that wrote it,
+Fixtures are public, so any file under `tests/fixtures/` whose contents or path hold a home path
+(plain, or encoded the way Claude Code names project folders), an email address or a hostname
+fails here. Each Claude Code fixture folder is named for the version that wrote it,
 and `docs/transcript-format.md` names that version.
 """
 
@@ -19,7 +20,7 @@ FORMAT_DOC = ROOT / "docs" / "transcript-format.md"
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
 LEAKS = {
-    "a home path": re.compile(r"/Users/|/home/"),
+    "a home path": re.compile(r"/Users/|/home/|-Users-|-home-"),
     "an email address": re.compile(r"[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}"),
     "a hostname": re.compile(
         r"\b[A-Za-z0-9-]+\.(local|lan|localdomain|internal|home\.arpa)\b(?![.\w-])"
@@ -56,6 +57,11 @@ def test_no_fixture_leaks(leak: str) -> None:
         for number, line in enumerate(path.read_text(errors="replace").splitlines(), start=1)
         for match in pattern.finditer(line)
     ]
+    hits += [
+        f"{path.relative_to(ROOT)}: {match.group(0)}"
+        for path in fixture_files()
+        for match in pattern.finditer(path.relative_to(FIXTURES).as_posix())
+    ]
     assert hits == [], f"{leak} found at {', '.join(hits)}"
 
 
@@ -64,6 +70,7 @@ def test_no_fixture_leaks(leak: str) -> None:
     [
         '"cwd": "/Users/someone/project"',
         "/home/someone/.claude/projects",
+        "projects/-Users-someone-src-app/0a1b.jsonl",
         "write to someone@example.com",
         "ssh build-box.local",
         "Someones-MacBook-Pro",
@@ -97,6 +104,27 @@ def test_the_format_doc_names_each_version() -> None:
     doc = FORMAT_DOC.read_text()
     for folder in version_folders():
         assert f"Claude Code {folder.name}" in doc
+
+
+def test_scrubber_finds_private_ids_wherever_they_are() -> None:
+    org = "e574b1da-0000-4000-8000-123456789abc"
+    records: scrub_transcript.Json = [
+        {"type": "session-owner", "organizationUuid": org},
+        {"compactMetadata": {"preCompactOrganizations": [org]}},
+    ]
+    assert scrub_transcript.ids_under_id_keys(records) == {org}
+    scrubber = scrub_transcript.Scrubber("/w", "/h", [], frozenset({org}))
+    assert scrubber.record({"org_id": org, "text": f"org {org}"}) == {
+        "org_id": scrub_transcript.ZERO_ID,
+        "text": f"org {scrub_transcript.ZERO_ID}",
+    }
+
+
+def test_scrubber_refuses_private_words() -> None:
+    assert scrub_transcript.leaks("cwd is ~/x on someones-host", ["someones-host"]) == [
+        "someones-host"
+    ]
+    assert scrub_transcript.leaks("formatting", ["mat"]) == []
 
 
 def test_scrubber_replaces_paths_ids_and_emails() -> None:

@@ -10,15 +10,18 @@ file of captured hook inputs (one JSON object per line). Writes them under
 - the session's working directory replaced by `/work/scratch` and the home directory by `~`
 - session ids replaced by fixed placeholder ids, in file names too
 - account and organization ids zeroed, email addresses and request ids replaced
-- Claude Code's own system prompt, tool descriptions and skill and agent listings, and the text
-  of `api-request-blob` records (copies of what was sent to the API), replaced by `[removed]`
+- Claude Code's own system prompt, tool descriptions and skill and agent listings, and the
+  text blocks of `api-request-blob` records (copies of what was sent to the API), replaced by
+  `[removed]`
 
-It refuses to write anything that still matches a pattern in `LEAKS`.
+It refuses to write anything, contents or file names, that still matches a pattern in `LEAKS` or
+holds the local user name, the host name or any account or organization id it found.
 """
 
 import argparse
 import json
 import re
+import socket
 import sys
 from pathlib import Path
 from typing import cast
@@ -33,7 +36,7 @@ ID_KEYS = re.compile(r"^(account|organization)Uuid$|^preCompactOrganizations$")
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 API_ID = re.compile(r"\b(req|msg)_[A-Za-z0-9]{12,}")
-LEAKS = (re.compile(r"/Users/|/home/|/private/var/"), EMAIL)
+LEAKS = (re.compile(r"/Users/|/home/|-Users-|-home-|/private/var/"), EMAIL)
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 
@@ -47,11 +50,31 @@ def encode_project_dir(cwd: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", cwd)
 
 
+def ids_under_id_keys(value: Json, key: str = "") -> set[str]:
+    """Every UUID stored under an account or organization key, however deep."""
+    if ID_KEYS.match(key):
+        return set(UUID.findall(json.dumps(value)))
+    if isinstance(value, list):
+        return {found for item in value for found in ids_under_id_keys(item)}
+    if isinstance(value, dict):
+        return {found for name, item in value.items() for found in ids_under_id_keys(item, name)}
+    return set()
+
+
 class Scrubber:
-    def __init__(self, cwd: str, home: str, session_ids: list[str]) -> None:
-        pairs = {cwd: SCRATCH, encode_project_dir(cwd): encode_project_dir(SCRATCH), home: "~"}
+    def __init__(
+        self, cwd: str, home: str, session_ids: list[str], private_ids: frozenset[str] = frozenset()
+    ) -> None:
+        pairs = {
+            cwd: SCRATCH,
+            encode_project_dir(cwd): encode_project_dir(SCRATCH),
+            home: "~",
+            encode_project_dir(home): "-HOME",
+        }
         for number, session_id in enumerate(session_ids, start=1):
             pairs[session_id] = fixture_session_id(number)
+        for private_id in private_ids:
+            pairs[private_id] = ZERO_ID
         self.pairs = sorted(pairs.items(), key=lambda pair: -len(pair[0]))
         self.api_ids: dict[str, str] = {}
 
@@ -131,8 +154,10 @@ def jsonl_text(records: list[dict[str, Json]]) -> str:
     return "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
 
 
-def leaks(text: str) -> list[str]:
-    return [match.group(0) for pattern in LEAKS for match in pattern.finditer(text)]
+def leaks(text: str, private: list[str]) -> list[str]:
+    """What in `text` matches a pattern in `LEAKS` or names one of the `private` words."""
+    patterns = [*LEAKS, *(re.compile(rf"\b{re.escape(word)}\b", re.IGNORECASE) for word in private)]
+    return [match.group(0) for pattern in patterns for match in pattern.finditer(text)]
 
 
 def main() -> None:
@@ -151,15 +176,19 @@ def main() -> None:
     for hook in hooks:
         if hook.get("session_id") not in session_ids:
             session_ids.append(str(hook["session_id"]))
-    scrubber = Scrubber(cwd, str(Path.home()), session_ids)
+    folder = session_path.parent / session_path.stem
+    sources = [session_path, *sorted(path for path in folder.rglob("*") if path.is_file())]
+    everything = [
+        record for source in sources if source.suffix == ".jsonl" for record in read_jsonl(source)
+    ]
+    private_ids = ids_under_id_keys(cast(Json, [*everything, *hooks])) - {ZERO_ID}
+    scrubber = Scrubber(cwd, str(Path.home()), session_ids, frozenset(private_ids))
+    private = [Path.home().name, socket.gethostname().split(".")[0], *private_ids]
 
     out = FIXTURES / version
     project = out / "projects" / encode_project_dir(SCRATCH)
-    sources = [session_path, *sorted((session_path.parent / session_path.stem).rglob("*"))]
     outputs: dict[Path, str] = {}
     for source in sources:
-        if not source.is_file():
-            continue
         relative = source.relative_to(session_path.parent).as_posix()
         target = project / scrubber.text(relative)
         if source.suffix == ".jsonl":
@@ -170,7 +199,8 @@ def main() -> None:
     if hooks:
         outputs[out / "hook-input.jsonl"] = jsonl_text([scrubber.record(h) for h in hooks])
 
-    found = sorted({hit for text in outputs.values() for hit in leaks(text)})
+    texts = [*outputs.values(), *(target.relative_to(ROOT).as_posix() for target in outputs)]
+    found = sorted({hit for text in texts for hit in leaks(text, private)})
     if found:
         sys.exit(f"refusing to write: still contains {found}")
     for target, text in outputs.items():
