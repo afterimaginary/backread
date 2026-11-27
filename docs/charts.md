@@ -24,7 +24,7 @@ Each chart is written four times as `<name>-<theme>.<format>`, with `light` and 
 
 ## Look
 
-- **Fixed size and font.** Every chart is 8 × 5 inches: 576 × 360 pt as SVG, 1600 × 1000 px as PNG. Text is DejaVu Sans, which matplotlib ships, and SVG text is drawn as paths, so a chart looks the same on any machine. The same summary gives the same bytes.
+- **Fixed size and font.** Every chart is 8 × 5 inches: 576 × 360 pt as SVG, 1600 × 1000 px as PNG. Text is DejaVu Sans, which matplotlib ships, and SVG text is drawn as paths, so a chart looks the same on any machine. The same summary gives the same SVG bytes everywhere and the same PNG pixels; PNG files themselves are encoded differently on macOS and Linux, so `scripts/check_report.py` compares PNGs by pixel.
 - **Themes.** Ink and backgrounds follow GitHub's light and dark pages. SVGs are transparent and PNGs are filled with the page colour.
 - **Colour.** Arms that see the same 1,024-token memory (`summary`, `search`, `search-nudged`) are three steps of one blue, `summary-big` is orange, and `floor` and `ceiling` are grey. Every mark colour clears 3:1 against its page. The blues are ordered by contrast with the page, so `search-nudged` is the darkest blue on light and the lightest on dark. They differ in lightness, not hue, so every arm is named beside its mark, on the axis or in a legend, and colour never identifies an arm on its own. On the main, stale-and-trap and cycles charts, search arms are drawn as diamonds and the others as circles.
 

@@ -3,10 +3,9 @@ generated blocks must match the saved runs. Run by `make verify`; needs no key.
 
 It deletes the generated results, runs the report from the committed runs, then asks git which
 generated files changed, appeared or went missing. Every file must come out byte for byte the
-same, except PNGs: their pixels depend on the platform's rasteriser and zlib, so a PNG passes when
-it has the same size and its pixels are within `PIXEL_TOLERANCE`, and the committed bytes are put
-back so the tree stays clean. The SVG of each chart, which is checked byte for byte, already
-proves the chart matches the summary.
+same, except PNGs, whose compressed bytes differ between platforms (macOS and Linux encode the
+same pixels differently): a PNG passes when every pixel matches, and the committed bytes are put
+back so the tree stays clean.
 
 Run from anywhere inside the repository: `uv run python scripts/check_report.py`.
 """
@@ -28,34 +27,21 @@ GENERATED = (
     "results/charts",
     "results/gallery.md",
 )
-CHANNEL_STEP = 64
-"""A pixel counts as different when a channel moved by more than this (of 255)."""
-PIXEL_TOLERANCE = 0.002
-"""The share of pixels that may differ before a PNG counts as changed."""
 
 
 def git(*args: str) -> bytes:
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout
 
 
-def pixels(data: bytes) -> NDArray[np.int16]:
+def pixels(data: bytes) -> NDArray[np.uint8]:
     with Image.open(io.BytesIO(data)) as image:
-        return np.asarray(image.convert("RGBA"), dtype=np.int16)
+        return np.asarray(image.convert("RGBA"), dtype=np.uint8)
 
 
 def same_picture(path: str) -> bool:
     """Whether the regenerated PNG at `path` draws what the committed one does."""
     old, new = pixels(git("show", f":{path}")), pixels((ROOT / path).read_bytes())
-    if old.shape != new.shape:
-        print(f"  {path}: size {old.shape[1]}x{old.shape[0]} -> {new.shape[1]}x{new.shape[0]}")
-        return False
-    diff = np.abs(old - new).max(axis=2)
-    share = float((diff > CHANNEL_STEP).mean())
-    print(
-        f"  {path}: {float((diff > 0).mean()):.3%} of pixels differ at all, {share:.3%} by more"
-        f" than {CHANNEL_STEP}; largest step {int(diff.max())}"
-    )
-    return share <= PIXEL_TOLERANCE
+    return old.shape == new.shape and bool((old == new).all())
 
 
 def main() -> int:
