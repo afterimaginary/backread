@@ -151,6 +151,35 @@ def test_request_body() -> None:
     }
 
 
+def test_tool_choice_and_output_schema_reach_the_request() -> None:
+    schema = {"type": "object", "properties": {"Q1": {"type": "string"}}, "required": ["Q1"]}
+    model, recorder, _ = anthropic_model(respond(200, "text"))
+    model.complete(
+        "Answer in JSON.",
+        QUESTION,
+        [SEARCH],
+        "high",
+        tool_choice={"type": "none"},
+        output_schema=schema,
+    )
+    [body] = recorder.bodies
+    assert body["tool_choice"] == {"type": "none"}
+    assert body["output_config"] == {
+        "effort": "high",
+        "format": {"type": "json_schema", "schema": schema},
+    }
+
+
+def test_fake_records_tool_choice_and_output_schema() -> None:
+    schema = {"type": "object"}
+    model = FakeModel([text_reply("{}")])
+    model.complete(
+        "system", QUESTION, [SEARCH], "high", tool_choice={"type": "none"}, output_schema=schema
+    )
+    [request] = model.requests
+    assert (request.tool_choice, request.output_schema) == ({"type": "none"}, schema)
+
+
 def test_request_without_tools_offers_none() -> None:
     model, recorder, _ = anthropic_model(respond(200, "text"))
     model.complete("Answer in JSON.", QUESTION, [], "medium")

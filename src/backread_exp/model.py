@@ -18,8 +18,10 @@ from anthropic.types import (
     ContentBlock,
     Message,
     MessageParam,
+    OutputConfigParam,
     StopReason,
     TextBlock,
+    ToolChoiceParam,
     ToolParam,
     ToolUseBlock,
 )
@@ -77,11 +79,16 @@ class Model(Protocol):
         tools: Sequence[ToolParam],
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
     ) -> Reply:
         """Send one request.
 
         `cache_breakpoints` are indices into `messages`: the prompt up to and including each of
         those messages is cached, so later requests that share it read it from the cache.
+        `tool_choice` defaults to auto when tools are offered. `output_schema` is a JSON Schema
+        the reply's text must follow.
         """
         ...
 
@@ -116,6 +123,8 @@ class Request:
     tools: list[ToolParam]
     effort: Effort
     cache_breakpoints: list[int]
+    tool_choice: ToolChoiceParam | None = None
+    output_schema: Mapping[str, Any] | None = None
 
 
 class ScriptExhaustedError(AssertionError):
@@ -137,10 +146,21 @@ class FakeModel:
         tools: Sequence[ToolParam],
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
     ) -> Reply:
         with_cache_breakpoints(messages, cache_breakpoints)  # reject what the real client would
         self.requests.append(
-            Request(system, list(messages), list(tools), effort, list(cache_breakpoints))
+            Request(
+                system,
+                list(messages),
+                list(tools),
+                effort,
+                list(cache_breakpoints),
+                tool_choice,
+                output_schema,
+            )
         )
         if len(self.requests) > len(self.script):
             raise ScriptExhaustedError(
@@ -208,13 +228,13 @@ RETRYABLE_ERRORS = (anthropic.RateLimitError, anthropic.InternalServerError)
 class AnthropicModel:
     """Calls one Claude model through the official SDK.
 
-    Each request runs adaptive thinking at the given effort, with `tool_choice` auto when tools
-    are offered and no sampling parameters. Credentials come from the environment or an
-    `ant auth login` profile, resolved by the SDK. Refusals come back as a `Reply` with stop
-    reason `"refusal"`; no fallback model is set, because a reply from another model would not
-    measure the reader. Rate limits and server errors are retried here, with the SDK's own
-    retries turned off so every attempt is counted in one place. Timeouts and dropped connections
-    are not retried: a request that timed out may still have run and been billed.
+    Each request runs adaptive thinking, sends the effort (and the answer schema, when given) in
+    `output_config`, and sets no sampling parameters. Credentials come from the
+    environment or an `ant auth login` profile, resolved by the SDK. Refusals come back as a
+    `Reply` with stop reason `"refusal"`; no fallback model is set, because a reply from another
+    model would not measure the reader. Rate limits and server errors are retried here, with the
+    SDK's own retries turned off so every attempt is counted in one place. Timeouts and dropped
+    connections are not retried: a request that timed out may still have run and been billed.
     """
 
     def __init__(
@@ -239,11 +259,15 @@ class AnthropicModel:
         tools: Sequence[ToolParam],
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
     ) -> Reply:
         tools_param: list[ToolParam] | Omit = list(tools) or omit
-        tool_choice: anthropic.types.ToolChoiceAutoParam | Omit = (
-            {"type": "auto"} if tools else omit
-        )
+        choice: ToolChoiceParam | Omit = (tool_choice or {"type": "auto"}) if tools else omit
+        output_config: OutputConfigParam = {"effort": effort}
+        if output_schema is not None:
+            output_config["format"] = {"type": "json_schema", "schema": dict(output_schema)}
         marked = with_cache_breakpoints(messages, cache_breakpoints)
         attempt = 1
         while True:
@@ -254,9 +278,9 @@ class AnthropicModel:
                     system=system,
                     messages=marked,
                     tools=tools_param,
-                    tool_choice=tool_choice,
+                    tool_choice=choice,
                     thinking={"type": "adaptive"},
-                    output_config={"effort": effort},
+                    output_config=output_config,
                 )
             except RETRYABLE_ERRORS as error:
                 if attempt >= self.max_attempts:

@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Reader loop: searches capped at 3, one retry, scored and traced (#12)
 - [PLAN.md](PLAN.md) with the frozen hypotheses, prompts, seeds and pilot gates, and the CI check that keeps it frozen (#6)
 - Trace schema, writer with resume, and reader, with the [trace format](docs/trace-format.md) (#11)
 - Model interface, scripted fake model and Anthropic client (#8)
