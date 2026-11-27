@@ -21,7 +21,8 @@ test:
 estimate:
 	$(UV) run --frozen python -m backread_exp estimate
 
-# Regenerates the tables and charts from saved traces: the runs in results/runs/ into results/.
+# Regenerates the tables and charts from saved traces: the runs in results/runs/ into results/,
+# and the gallery when results/gallery-picks.json exists.
 # `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` reports the offline run.
 REPORT_RUNS ?= results/runs
 REPORT_OUT ?= results

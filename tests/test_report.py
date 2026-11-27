@@ -8,8 +8,9 @@ import pytest
 from analysis_fixtures import trace
 
 from backread_exp import cli
-from backread_exp.report import find_runs, report
+from backread_exp.report import report
 from backread_exp.run import RUN_INFO, RunError
+from backread_exp.runs import find_runs
 from backread_exp.trace import Trace, TraceWriter
 
 
