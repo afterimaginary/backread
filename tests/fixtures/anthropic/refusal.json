@@ -1,17 +1,32 @@
 {
-  "id": "msg_01RefusalReplyFixture00",
-  "type": "message",
-  "role": "assistant",
-  "model": "claude-haiku-5-5",
+  "id": "msg_fixture_refusal",
+  "container": null,
   "content": [],
+  "diagnostics": null,
+  "model": "claude-haiku-5-5",
+  "role": "assistant",
+  "stop_details": {
+    "type": "refusal",
+    "category": "cyber",
+    "explanation": null
+  },
   "stop_reason": "refusal",
-  "stop_details": {"type": "refusal", "category": "cyber", "explanation": null},
   "stop_sequence": null,
+  "type": "message",
   "usage": {
-    "input_tokens": 1890,
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
     "cache_creation_input_tokens": 0,
     "cache_read_input_tokens": 0,
+    "inference_geo": "global",
+    "input_tokens": 1890,
     "output_tokens": 4,
-    "service_tier": "standard"
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "service_tier": "standard",
+    "speed": "standard"
   }
 }
