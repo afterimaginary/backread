@@ -22,7 +22,7 @@ import contextlib
 import hashlib
 import os
 import pickle
-import re
+import string
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,9 +34,15 @@ from backread.transcript import BOUNDARY_SUBTYPE, Transcript, is_boundary, parse
 CACHE_FORMAT = 1
 """Bumped when the cached payload's shape changes."""
 
-# Claude Code names a project folder after the session's working directory, with every
-# character other than an ASCII letter or digit replaced by `-`.
-NOT_ALPHANUMERIC = re.compile(r"[^A-Za-z0-9]")
+# Claude Code names a project folder after the session's working directory, with every UTF-16
+# code unit other than an ASCII letter or digit replaced by `-` (so a character outside the Basic
+# Multilingual Plane, such as an emoji, becomes `--`). A name longer than 200 code units is cut to
+# 200 and followed by `-` and a hash of the full path. Checked against Claude Code 2.1.327.
+ALPHANUMERIC = frozenset(string.ascii_letters + string.digits)
+MAX_FOLDER_NAME = 200
+
+CWD_SEARCH_LINES = 50
+"""How many lines of a transcript are read for its `cwd` (the first records carry none)."""
 
 # Every compaction boundary line contains this; lines without it are not parsed.
 BOUNDARY_MARKER = BOUNDARY_SUBTYPE.encode()
@@ -62,7 +68,45 @@ def claude_dir() -> Path:
 
 def project_folder(directory: Path) -> Path:
     """The folder Claude Code keeps the transcripts of sessions started in `directory` in."""
-    return claude_dir() / "projects" / NOT_ALPHANUMERIC.sub("-", str(directory))
+    return claude_dir() / "projects" / folder_name(str(directory))
+
+
+def folder_name(path: str) -> str:
+    """The project folder name Claude Code derives from a working directory's path."""
+    units = _code_units(path)
+    name = _replaced(units)
+    if len(name) <= MAX_FOLDER_NAME:
+        return name
+    return f"{name[:MAX_FOLDER_NAME]}-{_base36(abs(_string_hash(units)))}"
+
+
+def _code_units(path: str) -> list[int]:
+    """The path's UTF-16 code units, as Claude Code sees them. Node reads a path that isn't
+    valid UTF-8 with U+FFFD in place of each bad byte, where Python keeps lone surrogates."""
+    data = os.fsencode(path).decode("utf-8", "replace").encode("utf-16-le")
+    return [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
+
+
+def _replaced(units: list[int]) -> str:
+    return "".join(chr(u) if chr(u) in ALPHANUMERIC else "-" for u in units)
+
+
+def _string_hash(units: list[int]) -> int:
+    """Claude Code's string hash: `h = h * 31 + unit`, wrapped to a signed 32-bit integer."""
+    value = 0
+    for unit in units:
+        value = (value * 31 + unit) & 0xFFFFFFFF
+    return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def _base36(number: int) -> str:
+    digits = string.digits + string.ascii_lowercase
+    out = ""
+    while True:
+        number, digit = divmod(number, 36)
+        out = digits[digit] + out
+        if number == 0:
+            return out
 
 
 def find_transcript() -> Path:
@@ -70,8 +114,7 @@ def find_transcript() -> Path:
     parent folder with any. Raises `TranscriptNotFound` when there is none."""
     cwd = Path.cwd()
     for directory in (cwd, *cwd.parents):
-        transcripts = list(project_folder(directory).glob("*.jsonl"))
-        newest = max(transcripts, key=_modified, default=None)
+        newest = max(_transcripts(directory), key=_modified, default=None)
         if newest is not None:
             return newest
     raise TranscriptNotFound(
@@ -79,6 +122,35 @@ def find_transcript() -> Path:
         f"{claude_dir() / 'projects'}. Pass the session's transcript with --transcript "
         "(~/.claude/projects/<project>/<session-id>.jsonl)."
     )
+
+
+def _transcripts(directory: Path) -> list[Path]:
+    """The main transcripts of sessions started in `directory`.
+
+    When a cut folder name finds none, Claude Code also looks in folders with the same first 200
+    characters, which a version that hashed the path differently may have left, and keeps those
+    whose transcripts record this directory as their `cwd`. So does this.
+    """
+    folder = project_folder(directory)
+    found = list(folder.glob("*.jsonl"))
+    if found or len(folder.name) <= MAX_FOLDER_NAME:
+        return found
+    full_name = _replaced(_code_units(str(directory)))
+    candidates = folder.parent.glob(f"{folder.name[:MAX_FOLDER_NAME]}-*/*.jsonl")
+    return [path for path in candidates if _recorded_name(path) == full_name]
+
+
+def _recorded_name(transcript: Path) -> str | None:
+    """The uncut folder name of the first `cwd` among the transcript's first lines."""
+    try:
+        with transcript.open(encoding="utf-8", errors="replace") as file:
+            for _, line in zip(range(CWD_SEARCH_LINES), file, strict=False):
+                record = parse_line(line)
+                if record is not None and isinstance(cwd := record.get("cwd"), str):
+                    return _replaced(_code_units(cwd))
+    except OSError:
+        pass
+    return None
 
 
 def _modified(path: Path) -> float:
