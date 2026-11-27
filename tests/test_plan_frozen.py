@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from spend_fixtures import git
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "check_plan_frozen.py"
@@ -25,26 +26,6 @@ PLAN = """# Plan
 
 - None yet.
 """
-
-
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=test",
-            "-c",
-            "user.email=test@example.invalid",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "tag.gpgsign=false",
-            *args,
-        ],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
 
 
 def check(repo: Path, frozen_at: str | None) -> subprocess.CompletedProcess[str]:
