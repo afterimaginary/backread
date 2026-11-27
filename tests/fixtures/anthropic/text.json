@@ -1,0 +1,20 @@
+{
+  "id": "msg_01TextReplyFixture000000",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [
+    {"type": "thinking", "thinking": "", "signature": "EqQBCkYIBxgCKkBthinkingsignaturefixture"},
+    {"type": "text", "text": "{\"answer\": \"B\"}"}
+  ],
+  "stop_reason": "end_turn",
+  "stop_details": null,
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 412,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 61234,
+    "output_tokens": 87,
+    "service_tier": "standard"
+  }
+}

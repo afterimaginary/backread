@@ -7,6 +7,11 @@ Nothing is built yet. The planned components, from [the brief](brief.md):
 - **Report:** regenerates every table and chart from saved traces.
 - **`backread` command and plugin:** reads Claude Code transcript files, indexes them with the search module, and exposes `search` and `get`.
 
+## Built so far
+
+- **Model interface** (`backread_exp.model`): every model call goes through `Model.complete(system, messages, tools, effort, cache_breakpoints) -> Reply`. A `Reply` holds the content blocks (sent back unchanged as the next assistant turn), the stop reason (a refusal is a stop reason, not an exception), usage split into input, cache write, cache read and output, and the raw reply for the trace. `FakeModel` replays scripted replies and records each request, so the harness runs offline. `AnthropicModel` is the only code that calls the API: adaptive thinking at the given effort, `tool_choice` auto, no sampling parameters, credentials resolved by the SDK, and its own retries on 429, 5xx and dropped connections.
+- **Scoring** (`backread_exp.scoring`): CompactBench's scorer, pinned exactly. See [scoring notes](scoring-notes.md).
+
 ## Layout
 
 ```
