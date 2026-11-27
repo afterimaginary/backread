@@ -33,9 +33,8 @@ from backread_exp.analyze import (
     manifest_case_order,
     question_key,
 )
-from backread_exp.reader import schema_key
 from backread_exp.sample import read_manifest, select
-from backread_exp.scoring import ProbeFormat
+from backread_exp.scoring import ProbeFormat, schema_key
 from backread_exp.trace import Trace
 
 PILOT_MODEL = "claude-haiku-5-5"
@@ -128,7 +127,7 @@ def _caching_gate(run: Run) -> dict[str, Any]:
     """Every `ceiling` request but the first per case, cycle and answer schema read the cache.
 
     The API caches the answer schema with the prompt, so each schema has its own cached prefix
-    (`reader.schema_key`; PLAN.md, Deviations). A case, cycle and schema's questions are taken in
+    (`scoring.schema_key`; PLAN.md, Deviations). A case, cycle and schema's questions are taken in
     the order they started; the first request of the first question writes the cache, and every
     later request, retries included, must read it.
     """

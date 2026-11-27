@@ -31,9 +31,8 @@ from backread_exp.reader import (
     answer_question,
     build_messages,
     read,
-    schema_key,
 )
-from backread_exp.scoring import NOT_STATED, Probe, ProbeCategory, ProbeFormat
+from backread_exp.scoring import NOT_STATED, Probe, ProbeCategory, ProbeFormat, schema_key
 from backread_exp.trace import Trace, TraceWriter, read_contexts, read_traces
 
 MEMORY = "## Decisions\n- Staging runs on the shared cluster."

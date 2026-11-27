@@ -27,7 +27,7 @@ from compactbench.runner.reader import answer_schema, render_question
 
 from backread.search import Index
 from backread_exp.model import NO_USAGE, Effort, Model, Reply, Usage
-from backread_exp.scoring import Probe, ProbeFormat, score
+from backread_exp.scoring import Probe, score
 from backread_exp.trace import ToolCall, Trace, TraceWriter
 
 SYSTEM = (
@@ -46,16 +46,6 @@ CONTEXT_BLOCK = (
 )
 
 QUESTION_ID = "Q1"
-
-
-def schema_key(fmt: ProbeFormat) -> str:
-    """The answer schema a question of this format is sent (`answer_schema`), named.
-
-    The API caches the answer schema as part of the prompt, ahead of the messages, so questions
-    share a cached prefix only when they share a schema: a string for a choose-one question or a
-    single value, a list of strings otherwise.
-    """
-    return "string" if fmt in (ProbeFormat.SINGLE, ProbeFormat.VALUE) else "list"
 
 
 QUESTION_BLOCK = (

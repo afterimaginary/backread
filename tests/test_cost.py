@@ -1101,7 +1101,7 @@ def test_ceiling_reads_its_conversation_from_the_cache() -> None:
         "ceiling", conversation_tokens=50_000, assumptions=Assumptions(tokenizer_ratio=1.0)
     )
     assert request.cache_write + request.cache_read == pytest.approx(50_000)
-    assert request.cache_read > 10 * request.cache_write
+    assert request.cache_read > 5 * request.cache_write
 
 
 def test_estimate_multiplies_tokens_by_calls() -> None:

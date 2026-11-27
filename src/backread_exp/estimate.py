@@ -32,8 +32,9 @@ from backread_exp.arms import Arm, MemoryStore, prompt_for
 from backread_exp.cost import MEMORY_TOKENS, Assumptions, Estimate, Tokens, estimate
 from backread_exp.dataset import Case
 from backread_exp.model import Effort
-from backread_exp.reader import QUESTION_ID, SEARCH_TOOL, SYSTEM, build_messages, schema_key
+from backread_exp.reader import QUESTION_ID, SEARCH_TOOL, SYSTEM, build_messages
 from backread_exp.run import GridItem, question_for
+from backread_exp.scoring import schema_key
 
 CHARS_PER_TOKEN = 2.25
 """Characters per reader token for `CharCounter`. Measured with the token-counting endpoint on

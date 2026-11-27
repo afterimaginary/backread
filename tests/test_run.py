@@ -19,7 +19,7 @@ from backread_exp.cli import main
 from backread_exp.estimate import CharCounter
 from backread_exp.gates import harness_hash
 from backread_exp.model import AnsweringFake, Effort, Reply, Usage
-from backread_exp.reader import SEARCH_TOOL, schema_key
+from backread_exp.reader import SEARCH_TOOL
 from backread_exp.run import (
     PILOT_CASES,
     GridItem,
@@ -31,7 +31,7 @@ from backread_exp.run import (
     open_run,
     write_estimate,
 )
-from backread_exp.scoring import ProbeFormat
+from backread_exp.scoring import ProbeFormat, schema_key
 from backread_exp.trace import Trace, TraceWriter, read_traces
 
 

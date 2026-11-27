@@ -18,7 +18,7 @@ How a run goes (`python -m backread_exp run`, in `backread_exp.__main__`):
   on the same code and prompts.
 - **Concurrency.** At most `concurrency` questions are in flight.
 - **Caching.** In `ceiling`, questions share a cached prefix within a case, cycle and answer
-  schema (`reader.schema_key`): the API caches the schema with the prompt. The first remaining
+  schema (`scoring.schema_key`): the API caches the schema with the prompt. The first remaining
   question of each finishes before the rest of them start, so it writes the cached conversation
   and the rest read it. The rest then go ahead of everything else waiting, so they start well
   inside the cache's 5 minutes.
@@ -46,8 +46,9 @@ from backread_exp.arms import ARMS, Arm, MemoryStore, prompt_for
 from backread_exp.dataset import Case, Question
 from backread_exp.gates import gates_passed
 from backread_exp.model import Effort, Model
-from backread_exp.reader import Price, Prompt, Slot, answer_question, schema_key
+from backread_exp.reader import Price, Prompt, Slot, answer_question
 from backread_exp.sample import Entry, QuestionSet
+from backread_exp.scoring import schema_key
 from backread_exp.trace import QuestionId, Trace, TraceWriter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
