@@ -1,1 +1,890 @@
-"""Metrics and pilot gates computed from saved traces."""
+"""Metrics, hypothesis verdicts and Markdown tables, computed from saved traces alone.
+
+Every definition here is PLAN.md's: score, usable answer, stale-answer and trap rates, tokens
+and dollars, summary state, search behaviour, flip rate, intervals and verdict rules. `summarize`
+turns the traces of the main run (and optionally the second `summary` run and the second-model
+run) into one JSON-ready dict, `tables` renders it as Markdown, and `main` writes both:
+
+    uv run python -m backread_exp.analyze --main RUN_DIR [--summary-rerun RUN_DIR]
+        [--second-model RUN_DIR] [--out results]
+
+Nothing here touches the network or a model. Traces are sorted by case order, cycle and question
+key before anything is summed, so the output depends only on which traces exist, not on the
+order they were written in. Rates that decide a verdict are compared as exact fractions; floats
+are only for display and for the bootstrap. The output format is in docs/metrics.md.
+"""
+
+import argparse
+import json
+import random
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+from statistics import fmean
+from typing import Any, Literal
+
+from compactbench.scenarios import PUBLIC_FAMILIES
+
+from backread_exp.reader import SEARCH_LIMIT
+from backread_exp.sample import read_manifest
+from backread_exp.scoring import ProbeResult, counted
+from backread_exp.trace import Trace, read_traces
+
+ARMS = ("floor", "summary", "summary-big", "search", "search-nudged", "ceiling")
+"""Every arm, in the order tables list them. A paired difference is a later arm minus an earlier."""
+
+SEARCH_ARMS = ("search", "search-nudged")
+
+FAMILIES: tuple[str, ...] = PUBLIC_FAMILIES
+"""The eight families a score is balanced over."""
+
+BOOTSTRAP_SEED = 20261128
+BOOTSTRAP_RESAMPLES = 1000
+
+type State = Literal["held", "missing", "misled"]
+STATES: tuple[State, ...] = ("held", "missing", "misled")
+
+type QuestionKey = tuple[str, int, str]
+"""(case id, cycle, question key): one question. Arms and runs join on it."""
+
+type Estimate = dict[str, float | None]
+"""{"point", "low", "high"}: a statistic and its 95% interval. None where undefined."""
+
+
+# --- Runs -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Run:
+    """The traces of one run, by arm, sorted so every sum is taken in the same order."""
+
+    model: str
+    effort: str
+    run_ids: tuple[str, ...]
+    cases: tuple[str, ...]
+    """Every case with a trace, in case order. The bootstrap resamples these."""
+    arms: dict[str, tuple[Trace, ...]]
+    """By arm in `ARMS` order; each arm's traces in case order, then cycle, then question key."""
+
+
+def make_run(traces: Iterable[Trace], case_order: Sequence[str]) -> Run:
+    """Group traces into a run. They must share one model and effort, with no question twice."""
+    traces = list(traces)
+    if not traces:
+        raise ValueError("a run needs at least one trace")
+    readers = {(trace.model, trace.effort) for trace in traces}
+    if len(readers) != 1:
+        raise ValueError(f"a run has one reader model and effort, not {sorted(readers)}")
+    position = {case_id: index for index, case_id in enumerate(case_order)}
+    seen: set[tuple[str, str, int, str]] = set()
+    for trace in traces:
+        if trace.arm not in ARMS:
+            raise ValueError(f"unknown arm {trace.arm!r}")
+        if trace.family not in FAMILIES:
+            raise ValueError(f"unknown family {trace.family!r}")
+        if trace.case_id not in position:
+            raise ValueError(f"case {trace.case_id} is not in the case order")
+        if trace.question_id in seen:
+            raise ValueError(f"two traces for {trace.question_id}")
+        seen.add(trace.question_id)
+    traces.sort(key=lambda t: (position[t.case_id], t.cycle, t.question_key))
+    model, effort = readers.pop()
+    return Run(
+        model=model,
+        effort=effort,
+        run_ids=tuple(sorted({trace.run_id for trace in traces})),
+        cases=tuple(sorted({t.case_id for t in traces}, key=position.__getitem__)),
+        arms={arm: group for arm in ARMS if (group := tuple(t for t in traces if t.arm == arm))},
+    )
+
+
+def load_run(run_dirs: Sequence[Path], case_order: Sequence[str]) -> Run:
+    """One run from one or more run directories, for example a reused pilot plus the rest."""
+    return make_run((trace for run_dir in run_dirs for trace in read_traces(run_dir)), case_order)
+
+
+def question_key(trace: Trace) -> QuestionKey:
+    return (trace.case_id, trace.cycle, trace.question_key)
+
+
+# --- Per-question facts ----------------------------------------------------------------------
+
+
+def is_usable(trace: Trace) -> bool:
+    """The final reply ended normally and the scorer read an answer from it.
+
+    A refusal, a `max_tokens` stop, or a reply with no parsable `Q1` (the reader then passes no
+    answer, which the scorer marks unanswered) is unusable.
+    """
+    return (
+        bool(trace.replies)
+        and trace.replies[-1].get("stop_reason") == "end_turn"
+        and (trace.result.answered)
+    )
+
+
+def scored(trace: Trace) -> ProbeResult:
+    """The scorer's result as it counts: an unusable answer scores 0, and is still counted."""
+    if is_usable(trace) or trace.result.score == 0.0:
+        return trace.result
+    return trace.result.model_copy(update={"score": 0.0})
+
+
+def is_correct(trace: Trace) -> bool:
+    """Answered correctly: a usable answer scoring exactly 1. Partial credit doesn't count."""
+    return scored(trace).score == 1.0
+
+
+def searches(trace: Trace) -> int:
+    """Searches run. Calls past the limit get the limit message instead, and are not searches."""
+    return sum(call.result != SEARCH_LIMIT for call in trace.tool_calls)
+
+
+def tokens(trace: Trace) -> int:
+    """Every token billed for the question: uncached, cache write, cache read and output."""
+    usage = trace.usage
+    return usage.input + usage.cache_write + usage.cache_read + usage.output
+
+
+def summary_state(trace: Trace) -> State | None:
+    """A `summary` reader's answer as a summary state, or None for a question that gets none.
+
+    Abstention questions (no stated answer) and unusable answers get no state.
+    """
+    result = trace.result
+    if result.expects_abstention or not is_usable(trace):
+        return None
+    if is_correct(trace):
+        return "held"
+    if result.abstained or (result.format in ("multi", "list") and trace.answer == []):
+        return "missing"
+    return "misled"
+
+
+@dataclass(frozen=True)
+class SummaryStates:
+    """Summary state per question, from one run of the `summary` arm."""
+
+    states: dict[QuestionKey, State]
+    abstention: int
+    """Abstention questions, which get no state."""
+    unusable: int
+    """Other questions whose `summary` answer was unusable, which get no state either."""
+
+    def counts(self) -> dict[str, int]:
+        held_missing_misled = {state: 0 for state in STATES}
+        for state in self.states.values():
+            held_missing_misled[state] += 1
+        return {**held_missing_misled, "abstention": self.abstention, "unusable": self.unusable}
+
+
+def summary_states(run: Run) -> SummaryStates:
+    """Summary states from a run's `summary` arm."""
+    states: dict[QuestionKey, State] = {}
+    abstention = unusable = 0
+    for trace in run.arms.get("summary", ()):
+        state = summary_state(trace)
+        if state is not None:
+            states[question_key(trace)] = state
+        elif trace.result.expects_abstention:
+            abstention += 1
+        else:
+            unusable += 1
+    return SummaryStates(states, abstention, unusable)
+
+
+# --- Aggregates ------------------------------------------------------------------------------
+
+
+def _ratio(part: int, whole: int) -> Fraction | None:
+    return Fraction(part, whole) if whole else None
+
+
+def _float(value: Fraction | None) -> float | None:
+    return None if value is None else float(value)
+
+
+@dataclass(frozen=True)
+class _Tally:
+    """The sums a score and the two rates are built from, over some traces."""
+
+    family_sum: tuple[float, ...]
+    family_counted: tuple[int, ...]
+    stale: int
+    stale_pool: int
+    trapped: int
+    trap_pool: int
+
+
+def _tally(traces: Iterable[Trace]) -> _Tally:
+    family_sum = [0.0] * len(FAMILIES)
+    family_counted = [0] * len(FAMILIES)
+    stale = stale_pool = trapped = trap_pool = 0
+    for trace in traces:
+        result = scored(trace)
+        index = FAMILIES.index(trace.family)
+        for value in counted([result]):
+            family_sum[index] += value
+            family_counted[index] += 1
+        stale_pool += result.stale_possible
+        stale += result.stale_possible and result.stale
+        trap_pool += result.trap_possible
+        trapped += result.trap_possible and result.trapped
+    return _Tally(tuple(family_sum), tuple(family_counted), stale, stale_pool, trapped, trap_pool)
+
+
+def _family_means(tally: _Tally) -> list[float]:
+    """Each family's counted mean; a family with no counted results scores 0."""
+    return [
+        total / n if n else 0.0
+        for total, n in zip(tally.family_sum, tally.family_counted, strict=True)
+    ]
+
+
+def _merge(tallies: Iterable[_Tally]) -> _Tally:
+    family_sum = [0.0] * len(FAMILIES)
+    family_counted = [0] * len(FAMILIES)
+    stale = stale_pool = trapped = trap_pool = 0
+    for tally in tallies:
+        for index in range(len(FAMILIES)):
+            family_sum[index] += tally.family_sum[index]
+            family_counted[index] += tally.family_counted[index]
+        stale += tally.stale
+        stale_pool += tally.stale_pool
+        trapped += tally.trapped
+        trap_pool += tally.trap_pool
+    return _Tally(tuple(family_sum), tuple(family_counted), stale, stale_pool, trapped, trap_pool)
+
+
+STATISTICS = ("score", "stale_rate", "trap_rate")
+"""What gets an interval, per arm and as a paired difference."""
+
+
+def _statistics(tally: _Tally) -> dict[str, float | None]:
+    return {
+        "score": fmean(_family_means(tally)),
+        "stale_rate": _float(_ratio(tally.stale, tally.stale_pool)),
+        "trap_rate": _float(_ratio(tally.trapped, tally.trap_pool)),
+    }
+
+
+def family_scores(traces: Iterable[Trace]) -> dict[str, Fraction]:
+    """Each family's mean counted score, summed exactly; 0 for a family with none counted.
+
+    Exact, so a family with 7 of 10 right is 0.7 when compared to a threshold, not a float a
+    hair below it. The only rounding left is in the scorer's own partial-credit floats.
+    """
+    values: dict[str, list[Fraction]] = {family: [] for family in FAMILIES}
+    for trace in traces:
+        values[trace.family] += (Fraction(value) for value in counted([scored(trace)]))
+    return {
+        family: sum(v, Fraction(0)) / len(v) if v else Fraction(0) for family, v in values.items()
+    }
+
+
+def exact_score(traces: Iterable[Trace]) -> Fraction:
+    """PLAN.md's score: the plain mean over the eight families of each one's counted mean."""
+    return sum(family_scores(traces).values(), Fraction(0)) / len(FAMILIES)
+
+
+def score(traces: Iterable[Trace]) -> float:
+    """`exact_score` as a float."""
+    return float(exact_score(traces))
+
+
+def _point(traces: Sequence[Trace]) -> dict[str, Fraction | None]:
+    """The statistics on the run itself, computed exactly."""
+    tally = _tally(traces)
+    return {
+        "score": exact_score(traces),
+        "stale_rate": _ratio(tally.stale, tally.stale_pool),
+        "trap_rate": _ratio(tally.trapped, tally.trap_pool),
+    }
+
+
+def _interval(values: Sequence[float | None]) -> tuple[float | None, float | None]:
+    """The 2.5% and 97.5% values, as CompactBench picks them. Undefined if any value is."""
+    defined = [value for value in values if value is not None]
+    if len(defined) < len(values) or not defined:
+        return None, None
+    ordered = sorted(defined)
+    last = len(ordered) - 1
+    return ordered[int(0.025 * last)], ordered[int(0.975 * last)]
+
+
+def _estimate(point: Fraction | None, resampled: Sequence[float | None]) -> Estimate:
+    low, high = _interval(resampled)
+    return {"point": _float(point), "low": low, "high": high}
+
+
+type _Bootstrap = dict[str, dict[str, list[float | None]]]
+"""Per arm and statistic, its value on each of the run's 1,000 resampled case lists."""
+
+
+def _bootstrap(run: Run) -> _Bootstrap:
+    """Resample whole cases once per run; every statistic of the run uses the same resamples."""
+    empty = _tally(())
+    per_case: dict[str, dict[str, _Tally]] = {}
+    for arm, traces in run.arms.items():
+        by_case: dict[str, list[Trace]] = defaultdict(list)
+        for trace in traces:
+            by_case[trace.case_id].append(trace)
+        per_case[arm] = {case_id: _tally(group) for case_id, group in by_case.items()}
+    rng = random.Random(BOOTSTRAP_SEED)
+    resamples = [rng.choices(run.cases, k=len(run.cases)) for _ in range(BOOTSTRAP_RESAMPLES)]
+    boot: _Bootstrap = {arm: {name: [] for name in STATISTICS} for arm in run.arms}
+    for cases in resamples:
+        for arm in run.arms:
+            stats = _statistics(_merge(per_case[arm].get(case_id, empty) for case_id in cases))
+            for name in STATISTICS:
+                boot[arm][name].append(stats[name])
+    return boot
+
+
+def _difference(a: Sequence[float | None], b: Sequence[float | None]) -> list[float | None]:
+    return [None if x is None or y is None else x - y for x, y in zip(a, b, strict=True)]
+
+
+@dataclass(frozen=True)
+class _StateTally:
+    questions: int = 0
+    correct: int = 0
+    searched: int = 0
+    searches: int = 0
+
+
+def _by_state(
+    traces: Iterable[Trace], states: SummaryStates
+) -> tuple[dict[State, _StateTally], int]:
+    """Per summary state, the arm's question, correct and search counts; and questions with none."""
+    tallies: dict[State, _StateTally] = {state: _StateTally() for state in STATES}
+    without_state = 0
+    for trace in traces:
+        state = states.states.get(question_key(trace))
+        if state is None:
+            without_state += 1
+            continue
+        tally = tallies[state]
+        tallies[state] = _StateTally(
+            questions=tally.questions + 1,
+            correct=tally.correct + is_correct(trace),
+            searched=tally.searched + (searches(trace) > 0),
+            searches=tally.searches + searches(trace),
+        )
+    return tallies, without_state
+
+
+# --- Summary ---------------------------------------------------------------------------------
+
+
+def _arm_summary(
+    arm: str, traces: Sequence[Trace], boot: _Bootstrap, states: SummaryStates
+) -> dict[str, Any]:
+    tally = _tally(traces)
+    point = _point(traces)
+    families = family_scores(traces)
+    n = len(traces)
+    correct = sum(is_correct(trace) for trace in traces)
+    usable = sum(is_usable(trace) for trace in traces)
+    total_tokens = sum(tokens(trace) for trace in traces)
+    total_usd = sum(trace.usd for trace in traces)
+    by_state, without_state = _by_state(traces, states)
+    searching = arm in SEARCH_ARMS
+    return {
+        "questions": n,
+        "score": _estimate(point["score"], boot[arm]["score"]),
+        "stale_rate": {
+            **_estimate(point["stale_rate"], boot[arm]["stale_rate"]),
+            "stale": tally.stale,
+            "questions": tally.stale_pool,
+        },
+        "trap_rate": {
+            **_estimate(point["trap_rate"], boot[arm]["trap_rate"]),
+            "trapped": tally.trapped,
+            "questions": tally.trap_pool,
+        },
+        "usable": {"share": _float(_ratio(usable, n)), "usable": usable, "questions": n},
+        "correct": correct,
+        "tokens_per_question": total_tokens / n,
+        "usd_total": total_usd,
+        "usd_per_question": total_usd / n,
+        "usd_per_correct": total_usd / correct if correct else None,
+        "by_cycle": [
+            {
+                "cycle": cycle,
+                "questions": len(group),
+                "score": score(group),
+            }
+            for cycle in sorted({trace.cycle for trace in traces})
+            for group in [[t for t in traces if t.cycle == cycle]]
+        ],
+        "by_family": {
+            family: {
+                "questions": len(group),
+                "counted": len(counted(scored(t) for t in group)),
+                "score": float(families[family]),
+            }
+            for family in FAMILIES
+            for group in [[t for t in traces if t.family == family]]
+        },
+        "by_state": {
+            state: {
+                "questions": s.questions,
+                "correct": s.correct,
+                "recovery_rate": _float(_ratio(s.correct, s.questions)),
+                **(
+                    {
+                        "searched": s.searched,
+                        "search_rate": _float(_ratio(s.searched, s.questions)),
+                        "searches": s.searches,
+                        "search_count": _float(_ratio(s.searches, s.questions)),
+                    }
+                    if searching
+                    else {}
+                ),
+            }
+            for state, s in by_state.items()
+        },
+        "without_state": without_state,
+    }
+
+
+def _run_summary(run: Run, states: SummaryStates) -> dict[str, Any]:
+    boot = _bootstrap(run)
+    arms = list(run.arms)
+    points = {arm: _point(traces) for arm, traces in run.arms.items()}
+    differences: list[dict[str, Any]] = []
+    for j, a in enumerate(arms):
+        for b in arms[:j]:
+            entry: dict[str, Any] = {"a": a, "b": b}
+            for name in STATISTICS:
+                pa, pb = points[a][name], points[b][name]
+                entry[name] = _estimate(
+                    None if pa is None or pb is None else pa - pb,
+                    _difference(boot[a][name], boot[b][name]),
+                )
+            differences.append(entry)
+    return {
+        "model": run.model,
+        "effort": run.effort,
+        "run_ids": list(run.run_ids),
+        "cases": list(run.cases),
+        "questions": sum(len(traces) for traces in run.arms.values()),
+        "arms": {arm: _arm_summary(arm, traces, boot, states) for arm, traces in run.arms.items()},
+        "differences": differences,
+    }
+
+
+def _difference_entry(summary: dict[str, Any], a: str, b: str, name: str) -> Estimate | None:
+    for entry in summary["differences"]:
+        if (entry["a"], entry["b"]) == (a, b):
+            return entry[name]
+    return None
+
+
+def _flip(first: SummaryStates, second: SummaryStates, run: Run) -> dict[str, Any]:
+    """The share of questions with a state in both `summary` runs whose state differs."""
+    families = {question_key(t): t.family for t in run.arms.get("summary", ())}
+    both = sorted(first.states.keys() & second.states.keys())
+
+    def rate(keys: list[QuestionKey]) -> dict[str, Any]:
+        flipped = sum(first.states[key] != second.states[key] for key in keys)
+        return {
+            "questions": len(keys),
+            "flipped": flipped,
+            "rate": _float(_ratio(flipped, len(keys))),
+        }
+
+    return {
+        **rate(both),
+        "by_family": {
+            family: rate([key for key in both if families[key] == family]) for family in FAMILIES
+        },
+    }
+
+
+def _shared_side(traces: Sequence[Trace], searching: bool) -> dict[str, Any]:
+    searched = sum(searches(t) > 0 for t in traces)
+    return {
+        "score": score(traces) if traces else None,
+        "search_rate": _float(_ratio(searched, len(traces))) if searching else None,
+    }
+
+
+def _shared(main: Run, second: Run) -> dict[str, Any]:
+    """Main-run and second-model results on the questions both runs answered, per arm."""
+    out: dict[str, Any] = {}
+    for arm, second_traces in second.arms.items():
+        keys = {question_key(t) for t in second_traces}
+        main_traces = [t for t in main.arms.get(arm, ()) if question_key(t) in keys]
+        shared_keys = {question_key(t) for t in main_traces}
+        second_shared = [t for t in second_traces if question_key(t) in shared_keys]
+
+        searching = arm in SEARCH_ARMS
+        out[arm] = {
+            "questions": len(shared_keys),
+            "main": _shared_side(main_traces, searching),
+            "second_model": _shared_side(second_shared, searching),
+        }
+    return out
+
+
+# --- Hypotheses ------------------------------------------------------------------------------
+
+
+def _excludes_zero(estimate: Estimate | None, sign: int) -> bool:
+    """Both interval ends, and the point estimate, are strictly on the `sign` side of zero."""
+    if estimate is None:
+        return False
+    values = [estimate["point"], estimate["low"], estimate["high"]]
+    return all(value is not None and value * sign > 0 for value in values)
+
+
+def _less(a: Fraction | float | None, b: Fraction | float | None) -> bool:
+    return a is not None and b is not None and a < b
+
+
+def _hypotheses(main: Run, summary: dict[str, Any], states: SummaryStates) -> list[dict[str, Any]]:
+    arms = summary["arms"]
+
+    def arm_score(arm: str) -> Fraction | None:
+        return exact_score(main.arms[arm]) if arm in main.arms else None
+
+    # 1. search beats summary on score.
+    h1_diff = _difference_entry(summary, "search", "summary", "score")
+    h1 = [
+        {
+            "test": "score(search) - score(summary) > 0",
+            "met": _less(0.0, (h1_diff or {}).get("point")),
+        },
+        {"test": "its 95% interval excludes zero", "met": _excludes_zero(h1_diff, +1)},
+    ]
+
+    # 2. Searching fixes missing far more than misled.
+    by_state, _ = _by_state(main.arms.get("search", ()), states)
+    missing, misled = by_state["missing"], by_state["misled"]
+    recovery_missing = _ratio(missing.correct, missing.questions)
+    recovery_misled = _ratio(misled.correct, misled.questions)
+    rate_missing = _ratio(missing.searched, missing.questions)
+    rate_misled = _ratio(misled.searched, misled.questions)
+    h2 = [
+        {
+            "test": "recovery rate on missing ≥ recovery rate on misled + 20 points",
+            "met": recovery_missing is not None
+            and recovery_misled is not None
+            and recovery_missing - recovery_misled >= Fraction(1, 5),
+        },
+        {
+            "test": "search rate on missing > search rate on misled",
+            "met": _less(rate_misled, rate_missing),
+        },
+    ]
+
+    # 3. search-nudged lowers the stale-answer rate and costs noticeably more.
+    def stale(arm: str) -> Fraction | None:
+        rate = arms.get(arm, {}).get("stale_rate")
+        return _ratio(rate["stale"], rate["questions"]) if rate else None
+
+    def mean_tokens(arm: str) -> Fraction | None:
+        traces = main.arms.get(arm, ())
+        return _ratio(sum(tokens(t) for t in traces), len(traces))
+
+    h3_diff = _difference_entry(summary, "search-nudged", "search", "stale_rate")
+    nudged_tokens, search_tokens = mean_tokens("search-nudged"), mean_tokens("search")
+    h3 = [
+        {
+            "test": "stale-answer rate(search-nudged) < stale-answer rate(search)",
+            "met": _less(stale("search-nudged"), stale("search")),
+        },
+        {
+            "test": "the paired difference's 95% interval excludes zero",
+            "met": _excludes_zero(h3_diff, -1),
+        },
+        {
+            "test": "mean tokens per question(search-nudged) ≥ 1.25 x search's",
+            "met": nudged_tokens is not None
+            and search_tokens is not None
+            and nudged_tokens >= Fraction(5, 4) * search_tokens,
+        },
+    ]
+
+    # 4. summary-big closes part of the gap.
+    h4 = [
+        {
+            "test": "score(summary-big) > score(summary)",
+            "met": _less(arm_score("summary"), arm_score("summary-big")),
+        },
+        {
+            "test": "score(summary-big) < score(ceiling)",
+            "met": _less(arm_score("summary-big"), arm_score("ceiling")),
+        },
+    ]
+    per_correct = {
+        arm: arms[arm]["usd_per_correct"] if arm in arms else None
+        for arm in ("search", "summary-big")
+    }
+    cheaper = None
+    a, b = per_correct["search"], per_correct["summary-big"]
+    if a is not None and b is not None and a != b:
+        cheaper = "search" if a < b else "summary-big"
+
+    def verdict(number: int, conditions: list[dict[str, Any]], **numbers: Any) -> dict[str, Any]:
+        passed = all(condition["met"] for condition in conditions)
+        return {
+            "hypothesis": number,
+            "verdict": "pass" if passed else "fail",
+            "conditions": conditions,
+            **numbers,
+        }
+
+    return [
+        verdict(1, h1, score_difference=h1_diff),
+        verdict(
+            2,
+            h2,
+            recovery_rate={"missing": _float(recovery_missing), "misled": _float(recovery_misled)},
+            search_rate={"missing": _float(rate_missing), "misled": _float(rate_misled)},
+            questions={"missing": missing.questions, "misled": misled.questions},
+        ),
+        verdict(
+            3,
+            h3,
+            stale_rate_difference=h3_diff,
+            tokens_per_question={
+                "search-nudged": _float(nudged_tokens),
+                "search": _float(search_tokens),
+            },
+        ),
+        verdict(
+            4,
+            h4,
+            score={arm: _float(arm_score(arm)) for arm in ("summary", "summary-big", "ceiling")},
+            usd_per_correct=per_correct,
+            cheaper_per_correct=cheaper,
+        ),
+    ]
+
+
+def summarize(
+    main: Run, summary_rerun: Run | None = None, second_model: Run | None = None
+) -> dict[str, Any]:
+    """Everything the report states, from the main run and, if given, the other two runs.
+
+    Summary states always come from the main run's `summary` arm. Hypotheses are judged on the
+    main run only.
+    """
+    states = summary_states(main)
+    main_summary = _run_summary(main, states)
+    return {
+        "main": main_summary,
+        "summary_states": states.counts(),
+        "flip": (
+            _flip(states, summary_states(summary_rerun), main)
+            if summary_rerun is not None
+            else None
+        ),
+        "hypotheses": _hypotheses(main, main_summary, states),
+        "second_model": _run_summary(second_model, states) if second_model else None,
+        "shared_questions": _shared(main, second_model) if second_model else None,
+    }
+
+
+def to_json(summary: dict[str, Any]) -> str:
+    return json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+
+
+# --- Markdown --------------------------------------------------------------------------------
+
+
+def _num(value: float | None, places: int = 3) -> str:
+    return "n/a" if value is None else f"{value:.{places}f}"
+
+
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{100 * value:.1f}%"
+
+
+def _usd(value: float | None) -> str:
+    return "n/a" if value is None else f"${value:.4f}"
+
+
+def _interval_text(estimate: Estimate | None, show: Any = _num) -> str:
+    if estimate is None or estimate["low"] is None:
+        return "n/a"
+    return f"[{show(estimate['low'])}, {show(estimate['high'])}]"
+
+
+def _table(header: Sequence[str], rows: Iterable[Sequence[str]]) -> list[str]:
+    lines = ["| " + " | ".join(header) + " |", "|" + "|".join(" --- " for _ in header) + "|"]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return lines
+
+
+def _run_tables(title: str, run: dict[str, Any]) -> list[str]:
+    arms: dict[str, Any] = run["arms"]
+    cases = len(run["cases"])
+    lines = [f"## {title}", "", f"`{run['model']}` at effort `{run['effort']}`, {cases} cases.", ""]
+    lines += _table(
+        [
+            "Arm",
+            "Questions",
+            "Score",
+            "95% interval",
+            "Usable",
+            "Stale-answer rate",
+            "Trap rate",
+            "Tokens / question",
+            "$ / question",
+            "$ / correct",
+        ],
+        (
+            [
+                f"`{arm}`",
+                str(a["questions"]),
+                _num(a["score"]["point"]),
+                _interval_text(a["score"]),
+                _pct(a["usable"]["share"]),
+                f"{_pct(a['stale_rate']['point'])} of {a['stale_rate']['questions']}",
+                f"{_pct(a['trap_rate']['point'])} of {a['trap_rate']['questions']}",
+                f"{a['tokens_per_question']:,.0f}",
+                _usd(a["usd_per_question"]),
+                _usd(a["usd_per_correct"]),
+            ]
+            for arm, a in arms.items()
+        ),
+    )
+    lines += ["", f"### {title}: paired differences", ""]
+    lines += _table(
+        ["A - B", "Score", "95% interval", "Stale-answer rate", "95% interval"],
+        (
+            [
+                f"`{d['a']}` - `{d['b']}`",
+                _num(d["score"]["point"]),
+                _interval_text(d["score"]),
+                _pct(d["stale_rate"]["point"]),
+                _interval_text(d["stale_rate"], _pct),
+            ]
+            for d in run["differences"]
+        ),
+    )
+    lines += ["", f"### {title}: search behaviour by summary state", ""]
+    rows: list[list[str]] = []
+    for arm, a in arms.items():
+        for state in STATES:
+            s = a["by_state"][state]
+            rows.append(
+                [
+                    f"`{arm}`",
+                    f"*{state}*",
+                    str(s["questions"]),
+                    _pct(s.get("search_rate")) if arm in SEARCH_ARMS else "",
+                    _num(s.get("search_count"), 2) if arm in SEARCH_ARMS else "",
+                    _pct(s["recovery_rate"]),
+                ]
+            )
+    lines += _table(
+        ["Arm", "Summary state", "Questions", "Search rate", "Search count", "Recovery rate"], rows
+    )
+    cycles = sorted({c["cycle"] for a in arms.values() for c in a["by_cycle"]})
+    lines += ["", f"### {title}: score by cycle", ""]
+    lines += _table(
+        ["Arm"] + [f"Cycle {cycle}" for cycle in cycles],
+        (
+            [f"`{arm}`"]
+            + [
+                next((_num(c["score"]) for c in a["by_cycle"] if c["cycle"] == cycle), "n/a")
+                for cycle in cycles
+            ]
+            for arm, a in arms.items()
+        ),
+    )
+    lines += ["", f"### {title}: score by family", ""]
+    lines += _table(
+        ["Family"] + [f"`{arm}`" for arm in arms],
+        (
+            [family] + [_num(a["by_family"][family]["score"]) for a in arms.values()]
+            for family in FAMILIES
+        ),
+    )
+    return [*lines, ""]
+
+
+def tables(summary: dict[str, Any]) -> str:
+    """The summary as Markdown tables. Rounding happens here only."""
+    states = summary["summary_states"]
+    lines = ["# Results", "", "Generated from traces by `backread_exp.analyze`. Do not edit.", ""]
+    lines += ["## Hypotheses", ""]
+    lines += _table(
+        ["Hypothesis", "Verdict", "Conditions"],
+        (
+            [
+                str(h["hypothesis"]),
+                f"**{h['verdict']}**",
+                "; ".join(
+                    f"{c['test']}: {'met' if c['met'] else 'not met'}" for c in h["conditions"]
+                ),
+            ]
+            for h in summary["hypotheses"]
+        ),
+    )
+    lines += ["", "## Summary state", ""]
+    lines += _table(
+        ["State", "Questions"],
+        [[f"*{state}*", str(states[state])] for state in STATES]
+        + [
+            ["abstention question (no state)", str(states["abstention"])],
+            ["unusable `summary` answer (no state)", str(states["unusable"])],
+        ],
+    )
+    flip = summary["flip"]
+    if flip is not None:
+        lines += [
+            "",
+            f"Flip rate between the two `summary` runs: {_pct(flip['rate'])} "
+            f"({flip['flipped']} of {flip['questions']} questions).",
+        ]
+    lines += [""]
+    lines += _run_tables("Main run", summary["main"])
+    if summary["second_model"] is not None:
+        lines += _run_tables("Second model", summary["second_model"])
+    return "\n".join(lines)
+
+
+# --- Command ---------------------------------------------------------------------------------
+
+
+def write(summary: dict[str, Any], out_dir: Path) -> None:
+    """Write `summary.json` and `tables.md` to `out_dir`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.json").write_text(to_json(summary), encoding="utf-8")
+    (out_dir / "tables.md").write_text(tables(summary), encoding="utf-8")
+
+
+def manifest_case_order() -> list[str]:
+    """PLAN.md's case order, read from the committed question-set manifest."""
+    ranks = {entry.case_id: entry.case_rank for entry in read_manifest()}
+    return sorted(ranks, key=ranks.__getitem__)
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m backread_exp.analyze", description=__doc__)
+    parser.add_argument("--main", nargs="+", type=Path, required=True, help="main run directories")
+    parser.add_argument("--summary-rerun", nargs="+", type=Path, help="second `summary` run")
+    parser.add_argument("--second-model", nargs="+", type=Path, help="second-model run")
+    parser.add_argument("--out", type=Path, default=Path("results"))
+    args = parser.parse_args(argv)
+    order = manifest_case_order()
+    write(
+        summarize(
+            load_run(args.main, order),
+            load_run(args.summary_rerun, order) if args.summary_rerun else None,
+            load_run(args.second_model, order) if args.second_model else None,
+        ),
+        args.out,
+    )
+
+
+if __name__ == "__main__":
+    main()
