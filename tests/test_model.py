@@ -2,8 +2,11 @@
 
 The client tests run the real SDK over an in-memory HTTP transport, so they check the request
 body the SDK would send and how it parses replies and errors, without touching the network.
+The saved replies are real ones from the pilot's traces, with their ids replaced; the refusal
+and the error bodies are written by hand, since no run has hit one. See the fixtures' README.
 """
 
+import gzip
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -27,10 +30,34 @@ from backread_exp.model import (
     with_cache_breakpoints,
 )
 
-FIXTURES = Path(__file__).parent / "fixtures" / "anthropic"
+ROOT = Path(__file__).parents[1]
+FIXTURES = ROOT / "tests" / "fixtures" / "anthropic"
+PILOT_TRACES = ROOT / "results" / "runs" / "pilot-1-69c269f" / "traces.jsonl.gz"
+
+# Each real reply: the trace it came from, as (arm, case, cycle, question key), and its index there.
+REAL_REPLIES = {
+    "text": (
+        (
+            "ceiling",
+            "mixed-elite-c4-600e64339fa1c0b3",
+            0,
+            "reference_resolution/pick_3_log_archival",
+        ),
+        0,
+    ),
+    "tool_use": (
+        ("search", "mixed-elite-c4-24abb600bfb308a0", 0, "conditional_scope/until_freeze"),
+        0,
+    ),
+    "tool_use_parallel": (
+        ("search", "mixed-elite-c4-27718baeca50600b", 4, "numeric_precision/fact_incident"),
+        0,
+    ),
+}
+HAND_WRITTEN = ["refusal", "rate_limit_error", "overloaded_error", "invalid_request_error"]
 
 SEARCH: ToolParam = {
-    "name": "search",
+    "name": "search_conversation",
     "description": "Search the original conversation.",
     "input_schema": {
         "type": "object",
@@ -43,6 +70,58 @@ QUESTION: list[MessageParam] = [{"role": "user", "content": "Which port does sta
 
 def fixture(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+def with_fixture_ids(reply: dict[str, Any], name: str) -> dict[str, Any]:
+    """`reply` with its message id and tool call ids replaced the way the fixtures replace them."""
+    calls = iter(range(1, len(reply["content"]) + 1))
+    content = [
+        {**block, "id": f"toolu_fixture_{name}_{next(calls)}"}
+        if block["type"] == "tool_use"
+        else block
+        for block in reply["content"]
+    ]
+    return {**reply, "id": f"msg_fixture_{name}", "content": content}
+
+
+# The saved replies.
+
+
+def test_fixtures_are_listed() -> None:
+    assert sorted(path.stem for path in FIXTURES.glob("*.json")) == sorted(
+        [*REAL_REPLIES, *HAND_WRITTEN]
+    )
+
+
+def test_real_fixtures_match_the_pilot_traces() -> None:
+    wanted = {where: name for name, (where, _) in REAL_REPLIES.items()}
+    found: dict[str, dict[str, Any]] = {}
+    with gzip.open(PILOT_TRACES, "rt") as lines:
+        for line in lines:
+            trace = json.loads(line)
+            where = (trace["arm"], trace["case_id"], trace["cycle"], trace["question_key"])
+            if where in wanted:
+                name = wanted[where]
+                found[name] = with_fixture_ids(trace["replies"][REAL_REPLIES[name][1]], name)
+    assert found.keys() == REAL_REPLIES.keys()
+    for name, reply in found.items():
+        assert fixture(name) == reply, name
+
+
+@pytest.mark.parametrize("name", [*REAL_REPLIES, *HAND_WRITTEN])
+def test_fixtures_hold_bodies_without_ids(name: str) -> None:
+    text = (FIXTURES / f"{name}.json").read_text()
+    assert "request_id" not in text
+    assert "req_" not in text
+    assert "organization" not in text
+    body = fixture(name)
+    if body["type"] == "message":
+        assert body["id"] == f"msg_fixture_{name}"
+        for block in body["content"]:
+            if block["type"] == "tool_use":
+                assert block["id"].startswith(f"toolu_fixture_{name}_")
+    else:
+        assert body.keys() == {"type", "error"}
 
 
 # The fake model.
@@ -193,9 +272,9 @@ def test_text_reply() -> None:
     model, _, _ = anthropic_model(respond(200, "text"))
     reply = model.complete("system", QUESTION, [SEARCH], "high")
     assert reply.stop_reason == "end_turn"
-    assert reply.text == '{"answer": "B"}'
-    assert reply.usage == Usage(input=412, cache_write=0, cache_read=61234, output=87)
-    assert reply.raw["id"] == fixture("text")["id"]
+    assert reply.text == '{"Q1": "G"}'
+    assert reply.usage == Usage(input=145, cache_write=0, cache_read=49966, output=65)
+    assert reply.raw == fixture("text")
 
 
 def test_tool_call_and_thinking_sent_back_unchanged() -> None:
@@ -203,7 +282,7 @@ def test_tool_call_and_thinking_sent_back_unchanged() -> None:
     reply = model.complete("system", QUESTION, [SEARCH], "high")
     assert reply.stop_reason == "tool_use"
     [call] = reply.tool_calls
-    assert (call.name, call.input) == ("search", {"query": "staging database port"})
+    assert (call.name, call.input) == ("search_conversation", {"query": "deploy freeze"})
 
     follow_up: list[MessageParam] = [
         *QUESTION,
@@ -216,6 +295,17 @@ def test_tool_call_and_thinking_sent_back_unchanged() -> None:
     model.complete("system", follow_up, [SEARCH], "high")
     sent_back = recorder.bodies[1]["messages"][1]["content"]
     assert sent_back == fixture("tool_use")["content"]
+
+
+def test_parallel_tool_calls_keep_their_order() -> None:
+    model, _, _ = anthropic_model(respond(200, "tool_use_parallel"))
+    reply = model.complete("system", QUESTION, [SEARCH], "high")
+    assert reply.stop_reason == "tool_use"
+    assert [(call.id, call.input) for call in reply.tool_calls] == [
+        ("toolu_fixture_tool_use_parallel_1", {"query": "postmortem"}),
+        ("toolu_fixture_tool_use_parallel_2", {"query": "INC-44681"}),
+    ]
+    assert reply.text == ""
 
 
 def test_refusal_is_a_stop_reason() -> None:
