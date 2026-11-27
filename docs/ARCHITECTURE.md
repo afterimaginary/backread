@@ -7,7 +7,7 @@ The components, from [the brief](brief.md). All of them are built:
 - **Experiment harness** (`backread_exp`, built): loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question. Its modules are under [Components](#components).
 - **Report** (`backread_exp.report`, built): regenerates every table and chart from saved traces, offline.
 - **`backread` command** (`backread/cli.py` and `backread/store.py`, built): `backread search <words>` and `backread get <handle>` over the newest transcript for the working directory (or `--transcript`). The index is built on first use and cached on disk, keyed by the transcript through its last compaction. Usage, output and exit codes: [cli.md](cli.md).
-- **Claude Code plugin** (`plugin/` and `backread/hook.py`, built): a skill telling the agent when to search, the `backread` command on the Bash tool's path, and a `SessionStart` hook with the `compact` matcher that adds one line after each compaction naming this session's transcript. It carries its own copy of `backread` (`plugin/lib/backread` links to `src/backread`) and runs it with the first Python 3.13 or later it finds, or through `uv`. The line's sentence is `search-nudged`'s until the report names the search arm that did best. See [plugin.md](plugin.md).
+- **Claude Code plugin** (`plugin/` and `backread/hook.py`, built): a skill telling the agent when to search, the `backread` command on the Bash tool's path, and a `SessionStart` hook with the `compact` matcher that adds one line after each compaction naming this session's transcript. The line's sentence is `search-nudged`'s until the report names the search arm that did best. How the plugin carries and runs its own copy of `backread`: [plugin.md](plugin.md).
 
 ## Layout
 
@@ -22,8 +22,9 @@ plugin/                  the Claude Code plugin (manifest, skill, hook, bundled 
 scripts/                 one-off and CI scripts (question sets, plan freeze check, transcript scrub)
 data/memories/           saved compacted memories, committed
 data/question-sets.csv   the seeded case order and both question sets, committed
-results/                 runs/<run id>/ (traces, run.json, estimates), ledger.jsonl, pilot-gates.json,
-                         calibration/, and the report's summary.json, tables.md and charts, committed
+results/                 runs/ (one directory per run: traces, run.json, estimates), ledger.jsonl,
+                         pilot-gates.json, calibration/, and what `make report` writes (summary.json,
+                         tables.md, charts/, gallery.md from gallery-picks.json), committed
 tests/fixtures/claude-code/<version>/   captured Claude Code transcripts
 ```
 
