@@ -122,20 +122,20 @@ The hook's line adapts the `search` arm's neutral tool sentence, the arm the rep
 `backread search <words> --transcript ~/.claude/projects/-work-scratch/<session>.jsonl` searches the original conversation that the summary was written from, by keywords, and returns up to 3 short excerpts with their handles.
 ```
 
-In [a real compacted session](docs/trial-session.md), where the user had asked the compaction to drop some details, the agent searched once after the hook's line and answered from what it found (trimmed; that session ran an earlier, nudged version of the line):
+In [real compacted sessions](docs/trial-session.md) with this line, the user had told the compaction to drop some details, then asked for them. In two of three sessions the agent searched once and answered from what it found; in the third it said it could search and asked first. From session 1 (trimmed):
 
 ```text
 ❯ Before I set up the deploy script: which port does staging listen on, and who owns the deploy key?
 
-⏺ Bash(backread search staging port deploy key --transcript ~/.claude/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl)
+⏺ Bash(backread search staging port deploy key owner --transcript ~/.claude/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl)
   ⎿  …
-     [L3] user message, 2026-11-27 03:58 UTC
+     [L3] user message, 2026-11-27 08:06 UTC
      I'm starting a small static site here. A few things to keep in mind, no need to write them down
      anywhere: the staging server listens on port 8437, the deploy key belongs to Ines Okafor, …
 
-⏺ Staging listens on port 8437, and the deploy key belongs to Ines Okafor. Both come from your first
-  message. I got them by searching the earlier transcript, because the compaction removed them
-  from my working context.
+⏺ Staging listens on port 8437, and the deploy key belongs to Ines Okafor. I didn't have either in my
+  summary, because you asked me to drop those notes when compacting. I found them by searching the
+  earlier part of the session.
 ```
 
 Claude Code's own summary already includes, near its end, a line pointing at the raw transcript file, so an agent can read that file without the plugin. What `backread` adds is a search over it: up to 3 snippets of at most 500 characters, each with a handle, instead of a large JSONL file with tool output and subagents mixed in. The experiment didn't measure the raw-file route.
