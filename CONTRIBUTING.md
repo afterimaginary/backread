@@ -16,12 +16,15 @@ uv sync
 make hooks   # runs `make ready` before every push
 ```
 
-| Command       | Does                                                                                 |
-| ------------- | ------------------------------------------------------------------------------------ |
-| `make ready`  | Lint, format check, type check and unit tests. Run it before opening a pull request. |
-| `make verify` | `ready` plus slower offline tests. CI runs it on every PR.                           |
+| Command         | Does                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `make ready`    | Lint, format check, type check and unit tests. Run it before opening a pull request.   |
+| `make verify`   | `ready` plus slower offline tests. CI runs it on every PR.                             |
+| `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
+| `make estimate` | Expected tokens and dollars for the real run. A stub for now.                          |
+| `make report`   | Regenerates the report's numbers, tables and charts from saved traces. A stub for now. |
 
-Neither makes a paid API call. Commands that call a model print a cost estimate first and stop at a hard spend cap.
+None of these makes a paid API call. Commands that call a model print a cost estimate first and stop at a hard spend cap.
 
 ## Pull requests
 
