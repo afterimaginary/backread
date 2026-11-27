@@ -94,6 +94,28 @@ An `Agent` tool call in the main transcript starts a subagent, and its full conv
 
 The summary written during a compaction is also produced by a subagent (the companion run's `SubagentStop` hook input shows it, with an empty `agent_type`), but in the companion run no transcript for it appeared in `subagents/`.
 
+## What backread searches
+
+[`backread.transcript`](../src/backread/transcript.py) turns the conversation before the last compaction into searchable records:
+
+| Record | Kind |
+| --- | --- |
+| A `user` prompt, or the `text` blocks of a `user` record | `user` |
+| An `assistant` `text` block | `assistant` |
+| An `assistant` `tool_use` block, as the tool name and its input as JSON | `tool_call` |
+| A `tool_result` block's text, named for the tool it answers | `tool_result` |
+| A `file` attachment, as its file name and contents | `file` |
+| A `queued_command` attachment's `prompt`, unless it is the report of a subagent whose transcript is included (which holds the same text) | `message` |
+| The summary of an earlier compaction (`isCompactSummary`) | `summary` |
+
+It leaves out `isMeta` records (command caveats, system reminders), slash commands and their output (`<command-name>`, `<local-command-stdout>`), empty thinking blocks, tool calls with no tool name, images, every other attachment type, `system` and bookkeeping records, and any `type` it doesn't know. Lines that aren't JSON objects are skipped and counted.
+
+Subagent transcripts are included when the subagent was started before the boundary: its `.meta.json` names a `tool_use` in the conversation before the boundary (or in another included subagent's transcript), or a tool result there names its `agentId`. A subagent still running at the compaction may keep appending to its file, so its records end at the first one stamped later than the boundary. Records the boundary lists in `preservedMessages.uuids` are marked `preserved`, since the model still sees them.
+
+Each record's handle is the line it came from: `L42` in the main transcript, `<agentId>:L17` in a subagent's, with `.1`, `.2` and so on when one line holds several searchable blocks. The files are only appended to, so a handle keeps naming the same text as the session grows and compacts again. A transcript with no compaction gives no records and a message saying there is nothing to search yet.
+
+Every record above the boundary is included in file order, even one on a branch the conversation later left (after a rewind); the captured session has no such branch, so how Claude Code writes one is unknown.
+
 ## Hook input
 
 A command hook gets one JSON object on stdin. Every event carries:
