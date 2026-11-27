@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Claude Code 2.1.327 transcript fixtures, scrubbed and leak-checked in CI, with the [transcript format](docs/transcript-format.md) (#29)
 - Paid calls also stop if `plan-frozen` moves: the spend guard checks it points at the freeze commit (#58)
 - `make offline` runs memories, runs, tables and charts on 2 cases with fake models, `make report` regenerates tables and charts from saved runs, and `make test` includes the offline run (#18)
 - The PLAN.md freeze check fails closed: a missing or moved `plan-frozen` tag fails it (#46)
