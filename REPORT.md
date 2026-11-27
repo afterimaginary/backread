@@ -622,7 +622,7 @@ Description:
 
 ## The tool
 
-`backread` is a small command that searches a Claude Code session's transcript from before its last compaction, with the same search module and per-search caps as the experiment. A [Claude Code plugin](docs/plugin.md) bundles it with a short skill and a hook that adds one line to the context after each compaction. In [one real compacted session](docs/trial-session.md) on Claude Code 2.1.327, the agent read that line, searched once, and recovered details the summary had dropped on purpose. That session's line used `search-nudged`'s wording.
+`backread` is a small command that searches a Claude Code session's transcript from before its last compaction, with the same search module and per-search caps as the experiment. A [Claude Code plugin](docs/plugin.md) bundles it with a short skill and a hook that adds one line to the context after each compaction. In [three real compacted sessions](docs/trial-session.md) on Claude Code 2.1.327 with the shipped line, the agent searched once and recovered details the summary had dropped on purpose in two; in the third it offered to search but asked first, since the user had asked for those details to be dropped.
 
 The best search arm to ship in the tool is `search`: tell the agent the search exists, without telling it the summary may be wrong. The nudge's small score gain on Haiku didn't hold on Sonnet, didn't reduce stale answers, and cost more per correct answer.
 
