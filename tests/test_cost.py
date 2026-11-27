@@ -772,7 +772,11 @@ def test_memory_production_goes_through_the_guard(frozen_repo: Path, ledger: Led
     guard = SpendGuard("memories", max_usd=5, ledger=ledger, repo=frozen_repo)
     provider = GuardedProvider(MockProvider(default="- a fact"), guard)
 
-    asyncio.run(produce_memories(case, budget=1024, provider=provider))
+    async def every_memory() -> None:
+        async for _ in produce_memories(case, budget=1024, provider=provider):
+            pass
+
+    asyncio.run(every_memory())
 
     assert len(ledger.entries()) == len(case.cycles)
     assert guard.run_spent > 0
@@ -837,3 +841,15 @@ def test_measured_requests_replace_the_assumptions() -> None:
     assert scaled.usd == pytest.approx(16 * (cost_usd(HAIKU, pilot[0]) + cost_usd(HAIKU, pilot[1])))
     averaged = Tokens(input=80_000, output=100)
     assert scaled.usd > 16 * 2 * cost_usd(HAIKU, averaged)
+
+
+def test_the_compactors_anthropic_provider_passes_the_retry_check(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    """It builds without CompactBench's key variable (the SDK resolves credentials when a request
+    is made) and retries only what `GuardedProvider` allows."""
+    from backread_exp.compact import CompactorAnthropicProvider
+
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+
+    GuardedProvider(CompactorAnthropicProvider(), guard)

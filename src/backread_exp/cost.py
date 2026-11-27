@@ -605,12 +605,16 @@ class GuardedProvider(Provider):
 # The run cap on the command line.
 
 
-def add_max_usd_argument(parser: argparse.ArgumentParser) -> None:
-    """Add the required `--max-usd` every paid command takes. It caps the run, never the project."""
+def add_max_usd_argument(parser: argparse.ArgumentParser, *, required: bool = True) -> None:
+    """Add the `--max-usd` every paid command takes. It caps the run, never the project.
+
+    A command that can also run without paying (such as an estimate) passes `required=False` and
+    must refuse to pay when it is missing.
+    """
     parser.add_argument(
         "--max-usd",
         type=_max_usd,
-        required=True,
+        required=required,
         help=f"hard spend cap for this run in US dollars (the project cap, ${PROJECT_CAP_USD:.0f}, "
         "also applies)",
     )
