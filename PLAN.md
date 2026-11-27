@@ -239,4 +239,6 @@ Separately, every paid run prints its estimate first and stops at its own hard c
 
 Changes made after the `plan-frozen` tag, each with its date and reason. This is the only part of the file that may change.
 
-- None yet.
+- **2026-11-26, pilot gate details.** The plan names the gates but not how two of them read a trace. *Caching:* within each case and cycle, `ceiling` questions are taken in the order they started; the very first request writes the cache, and every later request, retries included, must report `cache_read_input_tokens` above zero. *Cost:* the measured cost is the sum of the pilot traces' dollars (reader requests only; memories are produced and priced separately), and both bounds are inclusive.
+- **2026-11-26, "the current prompt and harness".** The plan doesn't say how a pilot pass is tied to the harness. It is a SHA-256 over the files that decide what a reader is sent and how its answer is scored and saved (`backread_exp.gates.HARNESS_FILES`), stored in `results/pilot-gates.json`.
+- **2026-11-26, undefined intervals.** The plan says a rate over no questions is undefined but not what that does to an interval. An interval is undefined if its statistic is undefined on any resample, and an undefined interval never excludes zero.
