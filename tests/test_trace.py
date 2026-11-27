@@ -186,3 +186,19 @@ def test_concurrent_writes(tmp_path: Path) -> None:
     keys = [trace.question_key for trace in read_traces(tmp_path)]
     assert sorted(keys) == sorted(f"q{n}" for n in range(200))
     assert len(read_contexts(tmp_path)) == 1
+
+
+def test_unicode_line_breaks_survive_round_trip_and_resume(tmp_path: Path) -> None:
+    # JSON leaves these unescaped; only "\n" may end a line.
+    context = "pasted text\u2028line two\u2029paragraph\u0085next line\x0bend"
+    with TraceWriter(tmp_path) as writer:
+        first = make_trace(writer, "q1", context=context, answer="a\u2028b")
+        writer.write(first)
+
+    with TraceWriter(tmp_path) as writer:
+        assert writer.is_done(first.question_id)
+        second = make_trace(writer, "q2", context=context)
+        writer.write(second)
+
+    assert list(read_traces(tmp_path)) == [first, second]
+    assert read_contexts(tmp_path) == {context_ref(context): context}

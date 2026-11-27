@@ -106,10 +106,7 @@ class Trace:
 
     @classmethod
     def from_json(cls, data: dict[str, Any]) -> Self:
-        if data.get("schema") != SCHEMA_VERSION:
-            raise ValueError(
-                f"trace schema {data.get('schema')!r}, but this reader knows {SCHEMA_VERSION}"
-            )
+        _check_schema(data)
         return cls(
             run_id=data["run_id"],
             arm=data["arm"],
@@ -146,8 +143,10 @@ class TraceWriter:
         run_dir.mkdir(parents=True, exist_ok=True)
         self.run_dir = run_dir
         self._lock = threading.Lock()
-        self._done = {Trace.from_json(line).question_id for line in _reopen(run_dir / TRACES)}
-        self._contexts = {line["ref"] for line in _reopen(run_dir / CONTEXTS)}
+        for name in (TRACES, CONTEXTS):
+            _reopen(run_dir / name)
+        self._done = {_question_id(line) for line in _read(run_dir / TRACES)}
+        self._contexts = {line["ref"] for line in _read(run_dir / CONTEXTS)}
         self._traces_file = (run_dir / TRACES).open("a", encoding="utf-8")
         self._contexts_file = (run_dir / CONTEXTS).open("a", encoding="utf-8")
 
@@ -221,7 +220,8 @@ def _complete_lines(path: Path) -> list[str]:
     """The complete lines of the open file if there is one, else of the gzipped one.
 
     An open file wins because closing writes the gzipped copy before removing the open one. A
-    torn last line, left by an interrupted run, is not complete and is dropped.
+    torn last line, left by an interrupted run, is not complete and is dropped. Lines split on
+    newline only: JSON escapes it inside strings, but leaves other Unicode line breaks as they are.
     """
     if path.exists():
         text = path.read_text(encoding="utf-8")
@@ -229,7 +229,7 @@ def _complete_lines(path: Path) -> list[str]:
         text = gzip.decompress(_gz(path).read_bytes()).decode()
     else:
         return []
-    return [line for line in text.splitlines(keepends=True) if line.endswith("\n")]
+    return text.split("\n")[:-1]
 
 
 def _read(path: Path) -> Iterator[dict[str, Any]]:
@@ -237,13 +237,33 @@ def _read(path: Path) -> Iterator[dict[str, Any]]:
         yield json.loads(line)
 
 
-def _reopen(path: Path) -> Iterator[dict[str, Any]]:
-    """Ready a file for appending again: unpack it if gzipped, and cut any torn last line."""
-    lines = _complete_lines(path)
-    path.write_text("".join(lines), encoding="utf-8")
+def _reopen(path: Path) -> None:
+    """Ready a file for appending again: unpack it if gzipped, and cut any torn last line.
+
+    Nothing is rewritten in place, so an interruption here loses no complete line.
+    """
+    if path.exists():
+        with path.open("r+b") as file:
+            data = file.read()
+            if data and not data.endswith(b"\n"):
+                file.truncate(data.rfind(b"\n") + 1)
+    elif _gz(path).exists():
+        partial = path.with_name(path.name + ".partial")
+        partial.write_bytes(gzip.decompress(_gz(path).read_bytes()))
+        partial.replace(path)
     _gz(path).unlink(missing_ok=True)
-    for line in lines:
-        yield json.loads(line)
+
+
+def _question_id(data: dict[str, Any]) -> QuestionId:
+    _check_schema(data)
+    return (data["arm"], data["case_id"], data["cycle"], data["question_key"])
+
+
+def _check_schema(data: dict[str, Any]) -> None:
+    if data.get("schema") != SCHEMA_VERSION:
+        raise ValueError(
+            f"trace schema {data.get('schema')!r}, but this reader knows {SCHEMA_VERSION}"
+        )
 
 
 def _compress(path: Path) -> None:
