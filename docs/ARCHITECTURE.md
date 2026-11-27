@@ -1,6 +1,6 @@
 # Architecture
 
-Nothing is built yet. The planned components, from [the brief](brief.md):
+The planned components, from [the brief](brief.md). What exists so far is under [Built so far](#built-so-far).
 
 - **Search module:** BM25 keyword search over a list of records, with capped snippets. Knows nothing about the benchmark or Claude Code.
 - **Experiment harness:** loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question.
@@ -9,7 +9,7 @@ Nothing is built yet. The planned components, from [the brief](brief.md):
 
 ## Built so far
 
-- **Model interface** (`backread_exp.model`): every model call goes through `Model.complete(system, messages, tools, effort, cache_breakpoints) -> Reply`. A `Reply` holds the content blocks (sent back unchanged as the next assistant turn), the stop reason (a refusal is a stop reason, not an exception), usage split into input, cache write, cache read and output, and the raw reply for the trace. `FakeModel` replays scripted replies and records each request, so the harness runs offline. `AnthropicModel` is the only code that calls the API: adaptive thinking at the given effort, `tool_choice` auto, no sampling parameters, credentials resolved by the SDK, and its own retries on 429, 5xx and dropped connections.
+- **Model interface** (`backread_exp.model`): every model call goes through `Model.complete(system, messages, tools, effort, cache_breakpoints) -> Reply`. A `Reply` holds the content blocks (sent back unchanged as the next assistant turn), the stop reason (a refusal is a stop reason, not an exception), usage split into input, cache write, cache read and output, and the raw reply for the trace. `FakeModel` replays scripted replies and records each request, so the harness runs offline. `AnthropicModel` is the only code that calls the API: adaptive thinking at the given effort, `tool_choice` auto, no sampling parameters, credentials resolved by the SDK, and its own retries on 429 and 5xx (not on timeouts, which may already be billed).
 - **Scoring** (`backread_exp.scoring`): CompactBench's scorer, pinned exactly. See [scoring notes](scoring-notes.md).
 
 ## Layout

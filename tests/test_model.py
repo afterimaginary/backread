@@ -215,14 +215,26 @@ def test_server_errors_back_off() -> None:
     assert sleeps == [2.0, 4.0]
 
 
-def test_dropped_connection_is_retried() -> None:
+def test_retry_after_is_capped_and_read_in_milliseconds() -> None:
+    model, _, sleeps = anthropic_model(
+        respond(429, "rate_limit_error", {"retry-after": "3600"}),
+        respond(429, "rate_limit_error", {"retry-after-ms": "1500", "retry-after": "2"}),
+        respond(200, "text"),
+    )
+    model.complete("system", QUESTION, [], "high")
+    assert sleeps == [60.0, 1.5]
+
+
+def test_dropped_connection_is_not_retried() -> None:
+    # A request that timed out may still have run and been billed, so it is not sent again.
     def drop(request: httpx2.Request) -> httpx2.Response:
         raise httpx2.ConnectError("connection reset", request=request)
 
-    model, recorder, sleeps = anthropic_model(drop, respond(200, "text"))
-    assert model.complete("system", QUESTION, [], "high").stop_reason == "end_turn"
-    assert len(recorder.bodies) == 2
-    assert sleeps == [2.0]
+    model, recorder, sleeps = anthropic_model(drop)
+    with pytest.raises(anthropic.APIConnectionError):
+        model.complete("system", QUESTION, [], "high")
+    assert len(recorder.bodies) == 1
+    assert sleeps == []
 
 
 def test_retries_give_up_after_max_attempts() -> None:
@@ -272,6 +284,27 @@ def test_cache_breakpoint_marks_the_last_block_only() -> None:
         {"type": "text", "text": "one"},
         {"type": "text", "text": "two"},
     ]
+
+
+def test_cache_breakpoint_on_a_reply_sent_back() -> None:
+    reply = text_reply("Ready.")
+    messages: list[MessageParam] = [*QUESTION, {"role": "assistant", "content": reply.content}]
+    marked = with_cache_breakpoints(messages, [1])
+    assert marked[1]["content"] == [
+        {"type": "text", "text": "Ready.", "cache_control": {"type": "ephemeral"}}
+    ]
+
+
+@pytest.mark.parametrize("index", [-1, 1])
+def test_cache_breakpoint_must_name_a_message(index: int) -> None:
+    with pytest.raises(IndexError):
+        with_cache_breakpoints(QUESTION, [index])
+
+
+def test_fake_rejects_breakpoints_the_client_would() -> None:
+    model = FakeModel([text_reply("unused")])
+    with pytest.raises(IndexError):
+        model.complete("system", QUESTION, [], "high", cache_breakpoints=[3])
 
 
 def test_at_most_four_cache_breakpoints() -> None:

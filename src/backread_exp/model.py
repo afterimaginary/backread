@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 
 import anthropic
-from anthropic import Omit, omit
+from anthropic import BaseModel, Omit, omit
 from anthropic.types import (
     ContentBlock,
     Message,
@@ -137,6 +137,7 @@ class FakeModel:
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
     ) -> Reply:
+        with_cache_breakpoints(messages, cache_breakpoints)  # reject what the real client would
         self.requests.append(
             Request(system, list(messages), list(tools), effort, list(cache_breakpoints))
         )
@@ -210,8 +211,9 @@ class AnthropicModel:
     are offered and no sampling parameters. Credentials come from the environment or an
     `ant auth login` profile, resolved by the SDK. Refusals come back as a `Reply` with stop
     reason `"refusal"`; no fallback model is set, because a reply from another model would not
-    measure the reader. Rate limits, server errors and dropped connections are retried here,
-    with the SDK's own retries turned off so every attempt is counted in one place.
+    measure the reader. Rate limits and server errors are retried here, with the SDK's own
+    retries turned off so every attempt is counted in one place. Timeouts and dropped connections
+    are not retried: a request that timed out may still have run and been billed.
     """
 
     def __init__(
@@ -223,15 +225,11 @@ class AnthropicModel:
         client: anthropic.Anthropic | None = None,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._name = name
+        self.name = name
         self.max_tokens = max_tokens
         self.max_attempts = max_attempts
         self._client = (client or anthropic.Anthropic()).with_options(max_retries=0)
         self._sleep = sleep
-
-    @property
-    def name(self) -> str:
-        return self._name
 
     def complete(
         self,
@@ -246,10 +244,11 @@ class AnthropicModel:
             {"type": "auto"} if tools else omit
         )
         marked = with_cache_breakpoints(messages, cache_breakpoints)
-        for attempt in range(1, self.max_attempts + 1):
+        attempt = 1
+        while True:
             try:
                 message = self._client.messages.create(
-                    model=self._name,
+                    model=self.name,
                     max_tokens=self.max_tokens,
                     system=system,
                     messages=marked,
@@ -258,36 +257,46 @@ class AnthropicModel:
                     thinking={"type": "adaptive"},
                     output_config={"effort": effort},
                 )
-            except (*RETRYABLE_ERRORS, anthropic.APIConnectionError) as error:
-                if attempt == self.max_attempts:
+            except RETRYABLE_ERRORS as error:
+                if attempt >= self.max_attempts:
                     raise
                 self._sleep(retry_delay(error, attempt))
+                attempt += 1
             else:
                 return reply_from_message(message)
-        raise AssertionError("unreachable")
 
 
-def retry_delay(error: anthropic.APIError, attempt: int) -> float:
-    """Seconds to wait before retrying: the server's `retry-after` if given, else 2, 4, 8... 60."""
-    if isinstance(error, anthropic.APIStatusError):
-        retry_after = error.response.headers.get("retry-after")
-        if retry_after is not None:
+MAX_RETRY_DELAY = 60.0
+
+
+def retry_delay(error: anthropic.APIStatusError, attempt: int) -> float:
+    """Seconds to wait before retry `attempt`: what the server asks for, else 2, 4, 8... 60."""
+    headers = error.response.headers
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is not None:
             try:
-                return max(0.0, float(retry_after))
+                return min(max(0.0, float(value) * scale), MAX_RETRY_DELAY)
             except ValueError:
                 pass
-    return float(min(2**attempt, 60))
+    return min(2.0**attempt, MAX_RETRY_DELAY)
 
 
 def with_cache_breakpoints(
     messages: Sequence[MessageParam], breakpoints: Iterable[int]
 ) -> list[MessageParam]:
-    """Copy `messages`, marking the last block of each breakpoint message for caching."""
+    """Copy `messages`, marking the last block of each breakpoint message for caching.
+
+    Breakpoints are indices from 0. A message's last block may be a block param or an SDK block
+    taken from a `Reply`.
+    """
+    marked = list(messages)
     indices = sorted(set(breakpoints))
     if len(indices) > MAX_CACHE_BREAKPOINTS:
         raise ValueError(f"at most {MAX_CACHE_BREAKPOINTS} cache breakpoints, got {len(indices)}")
-    marked = list(messages)
     for index in indices:
+        if not 0 <= index < len(marked):
+            raise IndexError(f"cache breakpoint {index} is outside messages 0-{len(marked) - 1}")
         message = marked[index]
         content = message["content"]
         blocks: list[Any] = (
@@ -296,8 +305,7 @@ def with_cache_breakpoints(
         if not blocks:
             raise ValueError(f"message {index} has no content to cache")
         last = blocks[-1]
-        if not isinstance(last, Mapping):
-            raise TypeError(f"message {index} ends in a {type(last).__name__}, not a block param")
-        blocks[-1] = {**cast(Mapping[str, Any], last), "cache_control": {"type": "ephemeral"}}
+        param = last.to_dict() if isinstance(last, BaseModel) else cast(Mapping[str, Any], last)
+        blocks[-1] = {**param, "cache_control": {"type": "ephemeral"}}
         marked[index] = cast(MessageParam, {**message, "content": blocks})
     return marked
