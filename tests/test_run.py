@@ -15,6 +15,7 @@ from grid_fixtures import CASES, Memories, entries
 from spend_fixtures import frozen_repo
 
 import backread_exp.grid as cli
+import backread_exp.run as runner
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.cli import main
 from backread_exp.cost import Ledger, SpendGuard
@@ -469,6 +470,40 @@ def test_an_error_in_a_paid_run_stops_every_further_paid_call(
     assert stopped.is_set()
     assert len(Ledger(repo / "results" / "ledger.jsonl").entries()) == 2
     assert list(read_traces(tmp_path / f"main-{model.name}")) == []
+
+
+def test_a_grid_run_raises_the_billed_failure_not_the_refusal_after_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One question's call times out, which stops the guard; the other question's next call is
+    refused before the timeout has made its way out of the first question. The run still raises
+    the timeout."""
+    guard = SpendGuard("run", max_usd=1, repo=frozen_repo(tmp_path, monkeypatch))
+    guard_stopped, refused = threading.Event(), threading.Event()
+
+    def answer(item: GridItem) -> None:
+        if item.key == "times-out":
+            try:
+                with guard.paid_call("claude-haiku-5-5", prompt_tokens=10, max_output_tokens=10):
+                    raise TimeoutError("no reply")
+            except TimeoutError:
+                guard_stopped.set()
+                refused.wait(timeout=5)  # still on its way up through the reader
+                raise
+        guard_stopped.wait(timeout=5)
+        try:
+            with guard.paid_call("claude-haiku-5-5", prompt_tokens=10, max_output_tokens=10):
+                pytest.fail("a call started after a billed failure")
+        finally:
+            refused.set()
+
+    queue = runner._Queue()  # pyright: ignore[reportPrivateUsage]
+    for key in ("times-out", "refused"):
+        queue.put(0, GridItem("search", "case", 0, key))
+    with pytest.raises(TimeoutError):
+        runner._work(queue, answer, concurrency=2, on_error=lambda: None)  # pyright: ignore[reportPrivateUsage]
+    assert refused.is_set()
+    guard.close()
 
 
 def test_fake_runs_go_to_an_ignored_directory_by_default() -> None:

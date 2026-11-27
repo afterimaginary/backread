@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from backread_exp.arms import ARMS, Arm, MemoryStore, prompt_for
+from backread_exp.cost import RunStoppedError
 from backread_exp.dataset import Case, Question
 from backread_exp.gates import gates_passed
 from backread_exp.model import Effort, Model
@@ -229,7 +230,8 @@ def execute(
 
     After the first error no new question starts, questions in flight finish, and the error is
     raised. `on_error` runs at that first error; a paid run stops its guard there, so no further
-    call starts, whether a question in flight needs it or it is waiting for room.
+    call starts, whether a question in flight needs it or it is waiting for room. A call that
+    fails after it may have been billed has already stopped the guard itself.
     """
     if concurrency < 1:
         raise ValueError(f"concurrency must be at least 1, not {concurrency}")
@@ -385,7 +387,8 @@ def _work(
                 continue
         raise
     if errors:
-        raise errors[0]  # a refusal because `on_error` stopped the run only comes after it
+        # A call refused because the guard stopped can land before the error that stopped it.
+        raise next((e for e in errors if not isinstance(e, RunStoppedError)), errors[0])
 
 
 def question_for(cases: Mapping[str, Case], item: GridItem) -> Question:

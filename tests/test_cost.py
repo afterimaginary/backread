@@ -497,7 +497,7 @@ def test_a_call_over_its_bound_stops_the_guard(frozen_repo: Path, ledger: Ledger
 def test_a_failed_call_counts_its_worst_case(frozen_repo: Path, ledger: Ledger) -> None:
     """A call that raises may still have been billed, so its worst case stays spent."""
     worst = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
-    guard = SpendGuard("run", max_usd=worst * 1.5, ledger=ledger, repo=frozen_repo)
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with (
         pytest.raises(TimeoutError),
         guard.paid_call(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000),
@@ -541,7 +541,10 @@ def test_a_call_must_be_recorded(frozen_repo: Path, ledger: Ledger) -> None:
     # An unrecorded call may have been billed, so the guard stops.
     with pytest.raises(RunStoppedError):
         run_until_refused(guard, 1)
-    guard.close()
+    assert [e.upper_bound for e in ledger.entries()] == [True]
+
+
+def test_a_call_is_recorded_once(frozen_repo: Path, ledger: Ledger) -> None:
     guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with (
         pytest.raises(RuntimeError, match="record a call once"),
@@ -549,7 +552,7 @@ def test_a_call_must_be_recorded(frozen_repo: Path, ledger: Ledger) -> None:
     ):
         call.record(Tokens(input=1_000))
         call.record(Tokens(input=1_000))
-    assert [e.upper_bound for e in ledger.entries()] == [True, False]
+    assert [e.upper_bound for e in ledger.entries()] == [False]
 
 
 def test_unpriced_models_are_refused_before_the_call(frozen_repo: Path, ledger: Ledger) -> None:

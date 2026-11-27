@@ -175,7 +175,8 @@ async def produce(
     Up to `concurrency` cases run at once. After the first error no new call starts, but calls
     already in flight finish and their memories are saved, since they may have been billed. Then
     the first error is raised, a `SpendError` before any other. `on_error` runs at the first
-    error; a paid run stops its guard there, so calls waiting for room don't start.
+    error; a paid run stops its guard there, so calls waiting for room don't start. A call that
+    fails after it may have been billed has already stopped the guard itself.
     """
     limit = asyncio.Semaphore(concurrency)
     saved = 0

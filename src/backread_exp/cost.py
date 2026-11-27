@@ -407,8 +407,7 @@ class SpendGuard:
     def stop(self, reason: str) -> None:
         """Refuse every call from now on, with `RunStoppedError`. Calls in flight still land.
 
-        A run calls this on its first error, so calls waiting for room don't start after it. A
-        call that fails after it may have been billed stops the guard itself.
+        A run calls this on its first error, so calls waiting for room don't start after it.
         """
         with self._lock:
             if self._stopped is None:
