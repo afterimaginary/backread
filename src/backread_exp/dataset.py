@@ -13,10 +13,12 @@ They are dropped here, and `Turn` has no field for them, so nothing downstream c
 or show them to a model.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
 
 from compactbench.contracts import GeneratedCase, Probe
+from compactbench.contracts import Turn as CompactBenchTurn
 from compactbench.contracts.case import TurnRole
 from compactbench.scenarios import expand_suite, get_suite
 
@@ -92,3 +94,14 @@ def _case(generated: GeneratedCase) -> Case:
             for spec in generated.cycles
         ),
     )
+
+
+def compactbench_turns(turns: Sequence[Turn]) -> list[CompactBenchTurn]:
+    """Our tag-free turns as CompactBench turns, which then carry empty `tags` as in its runner.
+
+    CompactBench's compactor and its `render_turn` take its own turn type.
+    """
+    return [
+        CompactBenchTurn(id=turn.id, role=turn.role, content=turn.content, name=turn.name)
+        for turn in turns
+    ]
