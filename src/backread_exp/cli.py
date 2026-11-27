@@ -5,12 +5,14 @@ Commands:
 - `memories`: produce the compacted memories the arms read (`backread_exp.memories`).
 - `run`: run a grid of arms and questions (`backread_exp.grid`).
 - `estimate`: estimate a run, or the core grid (`backread_exp.grid`).
+- `report`: the tables and charts from saved runs (`backread_exp.report`).
+- `offline`: every step on a few cases with fake models (`backread_exp.offline`).
 """
 
 import argparse
 from collections.abc import Sequence
 
-from backread_exp import grid, memories
+from backread_exp import grid, memories, offline, report
 
 
 def parser() -> argparse.ArgumentParser:
@@ -20,6 +22,8 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(title="commands", required=True)
     memories.add_parser(commands)
     grid.add_parsers(commands)
+    report.add_parser(commands)
+    offline.add_parser(commands)
     return root
 
 

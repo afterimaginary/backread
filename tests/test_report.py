@@ -1,0 +1,59 @@
+"""`report` finds each run by its run id, and refuses without a main run; `offline` refuses more
+cases than a pilot. The whole pipeline is tested in test_offline.py."""
+
+from pathlib import Path
+
+import pytest
+
+from backread_exp import cli
+from backread_exp.report import find_runs
+from backread_exp.run import RUN_INFO, RunError
+
+
+def make_run(runs: Path, run_id: str) -> Path:
+    run_dir = runs / run_id
+    run_dir.mkdir(parents=True)
+    (run_dir / RUN_INFO).write_text("{}")
+    return run_dir
+
+
+def test_runs_are_found_by_run_id(tmp_path: Path) -> None:
+    pilot = make_run(tmp_path, "main-pilot")
+    rest = make_run(tmp_path, "main-claude-haiku-5-5")
+    rerun = make_run(tmp_path, "summary-rerun-claude-haiku-5-5")
+    second = make_run(tmp_path, "second-model-claude-sonnet-5-5")
+    make_run(tmp_path, "scratch")
+    (tmp_path / "main-not-a-run").mkdir()
+    runs = find_runs(tmp_path)
+    assert runs.main == (rest, pilot)
+    assert runs.summary_rerun == (rerun,)
+    assert runs.second_model == (second,)
+
+
+def test_the_other_runs_are_optional(tmp_path: Path) -> None:
+    make_run(tmp_path, "main-fake")
+    runs = find_runs(tmp_path)
+    assert (runs.summary_rerun, runs.second_model) == ((), ())
+
+
+def test_no_main_run_is_refused(tmp_path: Path) -> None:
+    make_run(tmp_path, "second-model-fake")
+    with pytest.raises(RunError, match="no main run"):
+        find_runs(tmp_path)
+
+
+def test_the_command_says_why_it_wrote_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    assert cli.main(["report", "--runs", str(tmp_path), "--out", str(out)]) == 1
+    assert "no main run" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_offline_refuses_more_cases_than_a_pilot(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["offline", "--cases", "4", "--out", str(tmp_path / "out")]) == 2
+    assert "at most 3 cases" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()

@@ -22,7 +22,7 @@ from typing import get_args
 
 import anthropic
 
-from backread_exp.arms import ARMS, Arm, MemoryFiles, MemoryStore
+from backread_exp.arms import ARMS, MEMORY_DIR, Arm, MemoryFiles, MemoryStore
 from backread_exp.compact import BUDGETS
 from backread_exp.cost import (
     GuardedModel,
@@ -99,6 +99,12 @@ def add_parsers(commands: "argparse._SubParsersAction[argparse.ArgumentParser]")
     run.add_argument("--concurrency", type=positive, default=DEFAULT_CONCURRENCY)
     run.add_argument("--runs-dir", type=Path, help=f"defaults to {RUNS_DIR.relative_to(REPO_ROOT)}")
     run.add_argument("--gates", type=Path, default=GATES_FILE, help="the pilot-gates file")
+    run.add_argument(
+        "--memories",
+        type=Path,
+        default=MEMORY_DIR,
+        help=f"the saved memories (default {MEMORY_DIR})",
+    )
     run.set_defaults(command=_reporting_errors("run", run_command))
 
     estimate = commands.add_parser(
@@ -182,7 +188,9 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
     run_dir: Path = (args.runs_dir or (FAKE_RUNS_DIR if fake else RUNS_DIR)) / run_id
     items = grid(select(read_manifest(), spec.question_set, spec.cases), spec.arms)
     cases = practice_cases()
-    memories: MemoryStore = PlaceholderMemories() if fake else MemoryFiles()
+    memories: MemoryStore = (
+        PlaceholderMemories(args.memories) if fake else MemoryFiles(args.memories)
+    )
     info = RunInfo(
         run_id=run_id,
         model=spec.model,

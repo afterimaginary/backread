@@ -23,8 +23,9 @@ The experiment's dataset is generated locally by CompactBench, which needs tikto
 | `make ready`    | Lint, format check, type check, unit tests, and the check that `PLAN.md` hasn't changed since it was frozen. Run it before opening a pull request. |
 | `make verify`   | `ready` plus slower integration tests. CI runs it on every PR.                         |
 | `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
-| `make estimate` | Expected tokens and dollars for the real run. A stub for now.                          |
-| `make report`   | Regenerates the report's numbers, tables and charts from saved traces. A stub for now. |
+| `make estimate` | Expected tokens and dollars for the real run, per arm, plus the memories still to make. |
+| `make report`   | Regenerates the tables (`results/summary.json`, `results/tables.md`) and charts (`results/charts/`) from the runs in `results/runs/`. |
+| `make offline`  | The whole pipeline on 2 cases with fake models (memories, runs, tables, charts) under the ignored `data/cache/offline/`. `make report REPORT_RUNS=data/cache/offline/runs REPORT_OUT=data/cache/offline` regenerates its report. |
 
 None of these makes a paid API call. Commands that call a model print a cost estimate first and stop at a hard spend cap.
 
