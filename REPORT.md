@@ -254,6 +254,8 @@ Everything the project paid for, from the spend ledger:
 | Calibration and checks | 521 | $3.09 |
 | **Total** | 21,395 | **$42.13** |
 
+The ledger counts every paid call; the cost table counts only the requests saved in each run's traces.
+
 <!-- /generated:spend -->
 
 ## Second model

@@ -7,10 +7,10 @@ It finds the runs in `--runs` by run id, analyses them (`backread_exp.analyze`) 
 `summary.json` and `tables.md`, then draws the charts from that summary (`backread_exp.charts`)
 into `charts/`, all under `--out`. If `--out` holds `gallery-picks.json`, it also renders
 `gallery.md` from the main run (`backread_exp.gallery`). Last it rewrites the generated blocks in
-`REPORT.md` (`backread_exp.document`): by default only when `--out` is `results/`, so reporting
-another directory never touches the report; `--document` names the file to rewrite. Run ids say
-which run is which, and a run directory with no traces yet (a refused or interrupted start) is
-skipped:
+`REPORT.md` (`backread_exp.document`): by default only when `--runs` and `--out` are the defaults,
+so reporting other runs never touches the report; `--document` names the file to rewrite. Run
+ids say which run is which, and a run directory with no traces yet (a refused or interrupted
+start) is skipped:
 
 - `main-*`: the main run, all six arms on the main question set. Several directories (a reused
   pilot plus the rest, say) are read as one run. Required.
@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 
 from backread_exp import analyze, charts, document, gallery
-from backread_exp.cost import Ledger
+from backread_exp.cost import Ledger, LedgerError
 from backread_exp.run import REPO_ROOT, RunError
 from backread_exp.runs import find_runs
 
@@ -57,19 +57,26 @@ def report(
         load(runs.second_model) if runs.second_model else None,
     )
     written = analyze.write(summary, out_dir) + charts.render(summary, out_dir / "charts")
-    written += gallery.write_gallery(runs.main, out_dir)
-    if report_md is None:
-        return written
     picks = out_dir / gallery.PICKS
     gallery_md = None
-    if picks.exists():  # rendered again with links relative to the document
-        main_run = gallery.load_main(runs.main)
-        gallery_md = gallery.render(gallery.read_picks(picks), main_run, report_md.parent)
+    if picks.exists():
+        chosen, main_run = gallery.read_picks(picks), gallery.load_main(runs.main)
+        path = out_dir / gallery.GALLERY
+        path.write_text(gallery.render(chosen, main_run, out_dir), encoding="utf-8")
+        written.append(path)
+        if report_md is not None:  # the same gallery, linked from the document's directory
+            gallery_md = gallery.render(chosen, main_run, report_md.parent)
+    if report_md is None:
+        return written
+    try:
+        entries = Ledger(ledger).entries()
+    except LedgerError as error:
+        raise RunError(str(error)) from error
     sources = document.Sources(
         summary=summary,
         charts_dir=out_dir / "charts",
         gallery=gallery_md,
-        ledger=Ledger(ledger).entries(),
+        ledger=entries,
         base=report_md.parent,
     )
     return written + document.update(report_md, sources)
@@ -90,8 +97,8 @@ def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") 
     parser.add_argument(
         "--document",
         type=Path,
-        help="the Markdown file whose generated blocks to rewrite (REPORT.md when --out is "
-        "results, else none)",
+        help="the Markdown file whose generated blocks to rewrite (REPORT.md when --runs and "
+        "--out are the defaults, else none)",
     )
     parser.set_defaults(command=command)
 
@@ -99,7 +106,11 @@ def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") 
 def command(args: argparse.Namespace) -> int:
     try:
         report_md: Path | None = args.document
-        if report_md is None and args.out.resolve() == OUT_DIR.resolve() and DOCUMENT.exists():
+        defaults = (args.runs.resolve(), args.out.resolve()) == (
+            RUNS_DIR.resolve(),
+            OUT_DIR.resolve(),
+        )
+        if report_md is None and defaults:
             report_md = DOCUMENT
         written = report(args.runs, args.out, report_md)
     except RunError as error:

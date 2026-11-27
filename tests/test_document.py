@@ -159,6 +159,9 @@ def test_the_gallery_loses_its_own_heading(summary: dict[str, Any], chart_dir: P
             "<!-- generated:runs -->\n<!-- /generated:cost -->\n",
             "block 'cost' ends but was never started",
         ),
+        ("Prose.\n<!--generated:runs-->\n", "REPORT.md:2: not a block marker"),
+        ("<!-- generated: runs -->\n", "REPORT.md:1: not a block marker"),
+        ("<!-- generated:runs -->\r\n<!-- /generated:runs -->\r\n", "not a block marker"),
     ],
 )
 def test_bad_markers_are_refused(

@@ -12,7 +12,7 @@ ready:
 # committed tables, charts and REPORT.md unchanged. Never makes a paid API call.
 verify: ready
 	$(UV) run --frozen pytest -q -m integration || [ $$? -eq 5 ]  # 5: no integration tests yet
-	./scripts/check-report.sh
+	$(UV) run --frozen python scripts/check_report.py
 
 # The whole offline suite: unit and integration tests, all against the fake model. No key needed.
 test:

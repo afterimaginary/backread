@@ -65,6 +65,9 @@ class Sources:
 Block = Callable[[Sources], list[str]]
 
 _MARKER = re.compile(r"^<!-- (?P<end>/?)generated:(?P<name>\S+) -->[ \t]*$", re.MULTILINE)
+_NEAR_MISS = re.compile(r"<!--\s*/?\s*generated\s*:", re.IGNORECASE)
+"""Anything that looks like a marker: one that isn't exactly `_MARKER` is refused, not taken
+for prose."""
 
 
 def _link(path: Path, base: Path) -> str:
@@ -197,7 +200,6 @@ def _total(arms: dict[str, Any]) -> str:
 
 SPEND_PARTS = (
     ("memories-", "Memories (compactor calls)"),
-    ("pilot-", "Pilot"),
     ("main-", "Main run (pilot included)"),
     ("summary-rerun-", "Second `summary` run"),
     ("second-model-", "Second model"),
@@ -222,6 +224,11 @@ def _spend(sources: Sources) -> list[str]:
     total = sum(e.usd for e in sources.ledger)
     rows.append(["**Total**", f"{len(sources.ledger):,}", f"**${total:.2f}**"])
     lines = analyze.md_table(["Part", "Paid calls", "Dollars"], rows)
+    lines += [
+        "",
+        "The ledger counts every paid call; the cost table counts only the requests saved in"
+        " each run's traces.",
+    ]
     bounded = sum(e.upper_bound for e in sources.ledger)
     if bounded:
         lines += ["", f"{bounded} failed calls are counted at their worst case."]
@@ -334,6 +341,12 @@ def block_for(name: str) -> Block:
 
 def rewrite(text: str, sources: Sources, where: str = "REPORT.md") -> str:
     """`text` with every generated block's contents replaced."""
+    for number, line in enumerate(text.split("\n"), start=1):  # a "\r" fails the match
+        if _NEAR_MISS.search(line) and not _MARKER.fullmatch(line):
+            raise RunError(
+                f"{where}:{number}: not a block marker; write `<!-- generated:NAME -->` or"
+                " `<!-- /generated:NAME -->` alone on its line"
+            )
     out: list[str] = []
     done = 0
     open_name: str | None = None
