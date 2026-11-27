@@ -44,10 +44,10 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from types import MappingProxyType, TracebackType
+from types import TracebackType
 from typing import IO, Any, ClassVar, Self
 
 import anthropic
@@ -797,24 +797,25 @@ MEMORY_TOKENS = {
 """The memory each arm shows, at its full budget."""
 
 
-READER_OUTPUT: Mapping[str, int] = MappingProxyType(
-    {
-        "floor": 70,
-        "summary": 160,
-        "summary-big": 260,
-        "search": 250,
-        "search-nudged": 220,
-        "ceiling": 380,
-    }
-)
-"""Mean output tokens per reader request, thinking included, rounded to tens. Measured on
-`claude-haiku-5-5` at effort `high` before the pilot: 24 questions per arm, the second-model
-question set on the pilot's 3 cases (see PLAN.md, Deviations)."""
+READER_OUTPUT = {
+    "floor": 70,
+    "summary": 160,
+    "summary-big": 260,
+    "search": 250,
+    "search-nudged": 220,
+    "ceiling": 380,
+}
+"""Mean output tokens per reader request in each arm, thinking included, rounded to tens.
+Measured on `claude-haiku-5-5` at effort `high` before the pilot, on the second-model question
+set of the pilot's 3 cases: cycle 4 only, one question per family, 24 questions per arm (see
+PLAN.md, Deviations; traces in `results/calibration/reader-haiku`). Unmeasured for
+`claude-sonnet-5-5` at `medium`, whose pre-pilot estimate uses them too."""
 
 
 @dataclass(frozen=True, slots=True)
 class Assumptions:
-    """Rough sizes for estimating a run before anything is measured. The pilot replaces them.
+    """Rough sizes for estimating a run before the pilot measures it. The pilot replaces them.
+    Reader output alone was calibrated beforehand (`READER_OUTPUT`).
 
     Conversation and memory sizes are given in `cl100k_base` tokens, as CompactBench counts
     them; `tokenizer_ratio` converts them to the reader's tokens.
@@ -826,16 +827,18 @@ class Assumptions:
     """System prompt, question and answer instruction."""
     tool_definition: int = 300
     """The search tool's definition, plus the API's tool-use system prompt."""
-    output_per_request: Mapping[str, int] = READER_OUTPUT
-    """Output tokens per request in each arm, thinking and answer, at the main run's effort."""
+    output_per_request: dict[str, int] = field(default_factory=lambda: dict(READER_OUTPUT))
+    """Output tokens per request in each arm: `READER_OUTPUT`."""
     search_result: int = 550
-    """One search call and its result: at most 1,600 characters of snippets, plus overhead."""
+    """One search call and its result: at most 1,600 characters of snippets, plus overhead.
+    Priced once per tool round, though a round in `search-nudged` often holds several calls;
+    rounding its rounds up (1.75 to 2) more than makes up for it in the calibration."""
     searches: int = 1
     """Tool rounds per question in `search`, where the reader is told only that the tool exists:
     the requests past the first. Measured 0.67, rounded up."""
     searches_nudged: int = 2
-    """Tool rounds per question in `search-nudged`. Measured 1.75: about four searches a question,
-    often several in one reply."""
+    """Tool rounds per question in `search-nudged`. Measured 1.75: about four tool calls a
+    question, often several in one reply, the fourth refused at the 3-search cap."""
     questions_per_cache_prefix: int = 19
     """`ceiling` questions sharing one cached conversation: the first writes it, the rest read."""
 
