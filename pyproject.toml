@@ -40,7 +40,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 "scripts/dataset_notes.py" = ["E501"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "scripts"]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
 

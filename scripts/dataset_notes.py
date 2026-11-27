@@ -13,6 +13,7 @@ from statistics import mean, median
 from compactbench.contracts import Turn as CompactBenchTurn
 from compactbench.contracts.case import NOT_STATED
 from compactbench.rendering import render_turns
+from compactbench.scenarios import get_suite
 from compactbench.tokens import count_tokens
 
 from backread_exp.dataset import SUITE, SUITE_VERSION, Case, Question, Turn, load_practice
@@ -56,6 +57,13 @@ def notes(cases: Sequence[Case]) -> str:
         q for case in cases for cycle in case.cycles for q in cycle.questions
     ]
     total = len(questions)
+
+    # The prose below states these; check them so a regenerated file can't state them falsely.
+    families = {q.family for q in questions}
+    assert len(families) == 8, families
+    assert all({q.family for c in case.cycles for q in c.questions} == families for case in cases)
+    assert [setting.name for setting in get_suite(SUITE).settings] == ["software"]
+    assert all((NOT_STATED in q.answer) == (q.category == "abstention") for q in questions)
     cycle_count = len(cases[0].cycles)
 
     per_cycle = [

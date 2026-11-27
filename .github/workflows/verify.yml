@@ -23,4 +23,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --frozen
+      # CompactBench's case generator needs tiktoken's cl100k_base file; download it once.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/tiktoken
+          key: tiktoken-cl100k_base-v1
       - run: make verify
+        env:
+          TIKTOKEN_CACHE_DIR: ${{ runner.temp }}/tiktoken

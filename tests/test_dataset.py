@@ -1,4 +1,8 @@
-"""The practice suite loads offline, has the published shape, and never exposes turn tags."""
+"""The practice suite loads offline, has the published shape, and never exposes turn tags.
+
+Integration tests: loading needs tiktoken's `cl100k_base` file, which is downloaded on first use,
+so these run under `make verify`, never under `make ready`.
+"""
 
 import hashlib
 import socket
@@ -8,6 +12,8 @@ import pytest
 from compactbench.tokens import count_tokens
 
 from backread_exp.dataset import Case, Turn, load_practice
+
+pytestmark = pytest.mark.integration
 
 # sha256 over every turn and question of practice@2.0.1. If this changes, the cases changed:
 # re-check docs/dataset-notes.md and everything sized from it before updating the digest.
@@ -61,6 +67,9 @@ def test_turns_through_joins_cycles_in_order(cases: tuple[Case, ...]) -> None:
     joined = case.turns_through(2)
     assert joined == case.cycles[0].turns + case.cycles[1].turns + case.cycles[2].turns
     assert [turn.id for turn in joined] == sorted(turn.id for turn in joined)
+    for out_of_range in (-1, 5):
+        with pytest.raises(IndexError):
+            case.turns_through(out_of_range)
 
 
 def test_suite_content_is_pinned(cases: tuple[Case, ...]) -> None:

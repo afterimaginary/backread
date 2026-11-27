@@ -57,6 +57,10 @@ class Case:
 
     def turns_through(self, cycle: int) -> tuple[Turn, ...]:
         """Every turn from cycle 0 up to and including `cycle`: the original conversation."""
+        if not 0 <= cycle < len(self.cycles):
+            raise IndexError(
+                f"case {self.case_id} has cycles 0 to {len(self.cycles) - 1}, not {cycle}"
+            )
         return tuple(turn for spec in self.cycles[: cycle + 1] for turn in spec.turns)
 
 
