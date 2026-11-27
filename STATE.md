@@ -17,13 +17,14 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Recently Done
 
+- The five gallery picks, one per pattern, each the first candidate to meet a stated condition, rendered in `results/gallery.md`; picks now carry a `picked` sentence beside `why` ([gallery](docs/gallery.md#the-five-picks)) (#26)
 - `make report` regenerates every number, table and chart: `REPORT.md` holds generated blocks (results with intervals, verdicts, cost, ledger spend, chart links, gallery) between `<!-- generated:NAME -->` markers that the report rewrites, with prose outside; the tables, charts and summary are committed, and `make verify` fails if `make report` would change them. The flip rate now sits next to every result that depends on summary state (#25)
 - Second-model run on `claude-sonnet-5-5` at effort `high`: all 48 cases, 384 questions in each of `summary`, `summary-big`, `search` and `search-nudged`, every answer usable. A 2-case check came in at 0.94x its estimate, so it ran at full size; $21.41 spent against $21.09 printed before it (1.02x) ([second-model run](docs/second-model-run.md)) (#24)
 - Main run on `claude-haiku-5-5`: all six arms on the 45 cases after the pilot's (10,146 questions), $12.43 against a $12.44 estimate, at least 99.9% usable answers in every arm; then a second `summary` run on all 48 cases under `summary-rerun-claude-haiku-5-5`, $0.55, flip rate 2.5% ([main run](docs/main-run.md)) (#23)
 - Memories for all 48 cases at both budgets: the 45 cases after the pilot's, 450 compactor calls, $2.76 spent against a $2.69 estimate; 1,024 memories average 1,016 tokens and 4,096 memories 3,984 ([compaction notes](docs/compaction-notes.md)) (#22)
 - The pilot's estimate survives the full run: `run` keeps a pilot-sized start's estimate in `pilot-estimate.json`, which the cost gate reads, and the gates count only the pilot's 3 cases, so recomputing `results/pilot-gates.json` after the full run resumes the pilot's directory gives the same file (PLAN.md, Deviations) (#88)
 - Full run sized: the estimator recalibrated from the pilot's traces and a $2.40 Sonnet sample, projected core grid $37.09, so both runs keep all 48 cases, and the second model moves to effort `high` (PLAN.md, Deviations; [sizing](docs/pilot.md#sizing-the-full-run)) (#21)
-- `find-traces` lists the main run's questions that fit each gallery pattern (`rescued`, `decoy`, `confident-wrong`, `big-summary-won`, `nudge-fixed-stale`) by mechanical rule, and `make report` renders the picks in `results/gallery-picks.json` as `gallery.md`, each entry linked to its trace lines; the five picks wait for the main run ([gallery](docs/gallery.md)) (#26)
+- `find-traces` lists the main run's questions that fit each gallery pattern (`rescued`, `decoy`, `confident-wrong`, `big-summary-won`, `nudge-fixed-stale`) by mechanical rule, and `make report` renders the picks in `results/gallery-picks.json` as `gallery.md`, each entry linked to its trace lines ([gallery](docs/gallery.md)) (#26)
 - `backread` finds transcripts in projects with long paths: Claude Code 2.1.327 cuts folder names past 200 characters and adds a hash of the path, and writes `--` for an emoji; backread now does the same, including Claude Code's fallback to a folder with the same prefix and a matching `cwd` (#71)
 - The plugin tried in a real compacted session on Claude Code 2.1.327: after the hook's line the agent searched once and found the dropped details, with a scrubbed excerpt ([trial session](docs/trial-session.md)) (#33)
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
@@ -55,7 +56,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. `REPORT.md`'s prose around the generated blocks (#27), and the five gallery picks (#26)
+1. `REPORT.md`'s prose around the generated blocks (#27)
 2. Set the hook's sentence from the search arm the report names (#32)
 3. README with the finding and the chart (#34), then the pre-publication check (#35)
 
