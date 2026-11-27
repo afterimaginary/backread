@@ -16,7 +16,7 @@ So the fixture has tool results (`Read`, `Bash`, `Agent`), one subagent transcri
 
 ### What was changed
 
-[`scripts/scrub_transcript.py`](../scripts/scrub_transcript.py) wrote the fixture from the original files and refuses to write anything still holding a home path or an email address. It changed only these values; every record, key and order is as Claude Code wrote it:
+[`scripts/scrub_transcript.py`](../scripts/scrub_transcript.py) wrote the fixture from the original files and refuses to write anything still holding a home path, an email address, the local user or host name, or an account or organization id. It changed only these values; every record, key and order is as Claude Code wrote it, in the same compact JSON (no spaces after `:` or `,`):
 
 | Original | In the fixture |
 | --- | --- |
@@ -45,7 +45,7 @@ It writes to `tests/fixtures/claude-code/<version>/`, taking the version from th
   <session-id>/subagents/agent-<agentId>.meta.json
 ```
 
-`<project>` is the session's working directory with every character other than an ASCII letter or digit replaced by `-`: `/work/scratch` becomes `-work-scratch`. Resuming a session (`--resume`, used for each step after the first) and compacting it both keep appending to the same file under the same session id; compaction does not start a new file.
+`<project>` is the session's working directory with every character other than an ASCII letter or digit replaced by `-`: `/work/scratch` becomes `-work-scratch`. Dots are replaced too, so a path segment `/.claude` becomes `--claude` (seen in the original folder name, before scrubbing). Resuming a session (`--resume`, used for each step after the first) and compacting it both keep appending to the same file under the same session id; compaction does not start a new file.
 
 ## Records
 
@@ -76,13 +76,13 @@ A compaction appends, in this order:
 1. A `system` record with `subtype: "compact_boundary"`, `content: "Conversation compacted"`, `parentUuid: null` and `logicalParentUuid` set to the last conversation record before the compaction. `compactMetadata` holds `trigger` (`"manual"` here), `preTokens`, `postTokens`, `cumulativeDroppedTokens`, `durationMs`, `preCompactOrganizations` and `preservedSegment` / `preservedMessages` (below).
 2. A `user` record with `isCompactSummary: true` and `isVisibleInTranscriptOnly: true`, whose `parentUuid` is the boundary. Its content is the summary, starting `This session is being continued from a previous conversation that ran out of context.` and including the path of the full transcript for the model to read if it needs details.
 3. For a `/compact` typed by the user, three more `user` records: a `<local-command-caveat>` (`isMeta: true`), the command (`<command-name>/compact</command-name>` with the instructions in `<command-args>`), and its output (`<local-command-stdout>Compacted …`).
-4. `attachment` records re-adding context: here, `file` attachments with the full text of the two notes read before the compaction (`bread.md` and `garden.md`), then the environment, model and listings.
+4. `attachment` records re-adding context: here, `file` attachments with the full text of the two notes read before the compaction (`bread.md` and `garden.md`), then `deferred_tools_delta`, `agent_listing_delta`, `skill_listing`, `environment`, `model` and `output_style_instructions`.
 
 `preservedMessages.uuids` names records from before the boundary that the model still sees verbatim after the summary (here, the two records of the final assistant response: its thinking and its text; `allUuids` repeats the list), and `preservedMessages.anchorUuid` is the summary record they follow. They are not written again after the boundary.
 
 So **the conversation before the last compaction** is every record above the last `compact_boundary` line in the main file. The summary and anything after it is what the model sees now.
 
-The captured session shows why the re-added files matter: the summary dropped everything about bread, yet the model answered the post-compaction question about bulk fermentation correctly, because `bread.md` came back as a `file` attachment. Text recovered only through a re-added file is not evidence that searching the transcript helped.
+So dropped text can come back after a compaction in two ways besides the summary: re-added `file` attachments, and the preserved messages. In the captured session the summary dropped everything about bread, but the preserved final response still holds a bread bullet (starter name, feeding ratio, hydration), and the model answered the post-compaction question about bulk fermentation correctly because `bread.md` came back as a `file` attachment. Text recovered through either route is not evidence that searching the transcript helped.
 
 ## Subagents
 
@@ -90,7 +90,7 @@ An `Agent` tool call in the main transcript starts a subagent, and its full conv
 
 - Its records have `isSidechain: true` and `agentId`. The first is a `user` record with `parentUuid: null` holding the prompt the subagent was given.
 - `agent-<agentId>.meta.json` holds `agentType` (`"Explore"`), `description`, `toolUseId` (the `id` of the `Agent` `tool_use` block in the main transcript), `requestShape` (`"foreground"` here; an earlier trial run that launched the subagent in the background wrote `"background"`) and `model`.
-- In the main transcript, the `Agent` call's `tool_result` has `toolUseResult.agentId`, `agentType`, `status`, `totalTokens` and `toolsUsed`. In this version the subagent's report arrived as a `queued_command` attachment, and the tool result's text only says that it was delivered as a message.
+- In the main transcript, the `Agent` call's `tool_result` has `toolUseResult.agentId`, `agentType`, `status`, `prompt` (the task the subagent was given), `handbackReport.text` (the subagent's full report), `totalTokens` and `toolsUsed`. The tool result's text content only says that the report was delivered as a message, and the report also arrives in a `queued_command` attachment, so the same report is in the main transcript twice.
 
 The summary written during a compaction is also produced by a subagent (the companion run's `SubagentStop` hook input shows it, with an empty `agent_type`), but in the companion run no transcript for it appeared in `subagents/`.
 

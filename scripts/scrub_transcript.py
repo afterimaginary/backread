@@ -151,7 +151,12 @@ def read_jsonl(path: Path) -> list[dict[str, Json]]:
 
 
 def jsonl_text(records: list[dict[str, Json]]) -> str:
-    return "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records)
+    return "".join(compact_json(record) + "\n" for record in records)
+
+
+def compact_json(value: Json) -> str:
+    """JSON the way Claude Code writes it: no spaces after separators."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def leaks(text: str, private: list[str]) -> list[str]:
@@ -195,7 +200,7 @@ def main() -> None:
             outputs[target] = jsonl_text([scrubber.record(r) for r in read_jsonl(source)])
         else:
             data = cast(Json, json.loads(source.read_text(encoding="utf-8")))
-            outputs[target] = json.dumps(scrubber.value(data), ensure_ascii=False) + "\n"
+            outputs[target] = compact_json(scrubber.value(data))
     if hooks:
         outputs[out / "hook-input.jsonl"] = jsonl_text([scrubber.record(h) for h in hooks])
 

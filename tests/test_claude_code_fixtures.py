@@ -19,6 +19,7 @@ CLAUDE_CODE = FIXTURES / "claude-code"
 FORMAT_DOC = ROOT / "docs" / "transcript-format.md"
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 
+# Kept apart from the scrubber's own patterns on purpose, so a mistake in one doesn't hide in both.
 LEAKS = {
     "a home path": re.compile(r"/Users/|/home/|-Users-|-home-"),
     "an email address": re.compile(r"[\w.%+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}"),
@@ -66,19 +67,19 @@ def test_no_fixture_leaks(leak: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("leak", "text"),
     [
-        '"cwd": "/Users/someone/project"',
-        "/home/someone/.claude/projects",
-        "projects/-Users-someone-src-app/0a1b.jsonl",
-        "write to someone@example.com",
-        "ssh build-box.local",
-        "Someones-MacBook-Pro",
-        "DESKTOP-AB12CD",
+        ("a home path", '"cwd": "/Users/someone/project"'),
+        ("a home path", "/home/someone/.claude/projects"),
+        ("a home path", "projects/-Users-someone-src-app/0a1b.jsonl"),
+        ("an email address", "write to someone@example.com"),
+        ("a hostname", "ssh build-box.local"),
+        ("a hostname", "Someones-MacBook-Pro"),
+        ("a hostname", "DESKTOP-AB12CD"),
     ],
 )
-def test_leak_patterns_catch(text: str) -> None:
-    assert any(pattern.search(text) for pattern in LEAKS.values())
+def test_each_leak_pattern_catches_its_own_samples(leak: str, text: str) -> None:
+    assert LEAKS[leak].search(text)
 
 
 @pytest.mark.parametrize(
