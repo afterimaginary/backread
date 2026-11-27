@@ -65,7 +65,7 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 
 ## `pilot-gates.json`
 
-`pass`, `harness_hash`, the pilot's `model`, `effort`, `run_ids` and `cases`, `pilot`, and per gate its `pass` and numbers. `pass` is true only if `pilot` passes and so do all five gates. `pilot` checks the run is the one PLAN.md describes: `claude-haiku-5-5` at effort `high`, and every arm on exactly the main set for the first 3 cases in case order (`by_arm` counts each arm's `missing` and `extra` questions). The estimate must be above zero.
+`pass`, `harness_hash`, the pilot's `model`, `effort`, `run_ids` and `cases`, `pilot`, and per gate its `pass` and numbers. `pass` is true only if `pilot` passes and so do all five gates. `pilot` checks the run is the one PLAN.md describes: `claude-haiku-5-5` at effort `high`, and every arm on exactly the main set for the first 3 cases in case order (`by_arm` counts each arm's `missing` and `extra` questions). The estimate must be above zero. The command refuses, writing nothing, when any pilot run directory's `run.json` records a harness hash other than the checkout's, so a gates file never carries the current hash for traces made by other code.
 
 | Gate | Passes when | Numbers |
 | --- | --- | --- |

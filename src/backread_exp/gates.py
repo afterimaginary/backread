@@ -8,6 +8,10 @@ pilot PLAN.md describes: every arm, on the main set for the first 3 cases, on th
     uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X]
         [--out results/pilot-gates.json]
 
+The gates are written only for traces made under the checkout's harness: the command refuses
+when any run directory's `run.json` records another harness hash, since a passing file stamped
+with the current hash would let the full run start on traces made by different code.
+
 The estimate is the one printed before the pilot started: by default the `total_usd` of each
 run directory's `estimate.json`, which the runner writes once when the run starts, summed.
 Gate thresholds are PLAN.md's and are compared exactly. The file format is in docs/metrics.md.
@@ -41,6 +45,8 @@ PILOT_MODEL = "claude-haiku-5-5"
 PILOT_EFFORT = "high"
 PILOT_CASES = 3
 ESTIMATE_FILE = "estimate.json"
+RUN_INFO_FILE = "run.json"
+"""`run.RUN_INFO`, repeated because `run` imports this module."""
 
 FLOOR_MAX = Fraction(1, 10)
 CEILING_MIN = Fraction(88, 100)
@@ -197,7 +203,8 @@ def pilot_gates(
 ) -> dict[str, Any]:
     """Check the five gates on the pilot run, whose questions should be `expected`.
 
-    The whole file passes only if the run is the pilot (`pilot`) and every gate passes.
+    The whole file passes only if the run is the pilot (`pilot`) and every gate passes. `harness`
+    is stamped as given: check the run was made under it first, with `check_harness`.
     """
     if not estimate_usd > 0:
         raise ValueError(f"the pilot estimate must be above zero, not {estimate_usd}")
@@ -229,6 +236,27 @@ def gates_passed(path: Path, harness: str) -> bool:
     return gates.get("pass") is True and gates.get("harness_hash") == harness
 
 
+class HarnessMismatchError(Exception):
+    """A pilot run was made under a different harness from the checkout's."""
+
+
+def check_harness(run_dirs: Sequence[Path], harness: str) -> None:
+    """Refuse unless every run directory's `run.json` records `harness` as its harness hash."""
+    for run_dir in run_dirs:
+        path = run_dir / RUN_INFO_FILE
+        if not path.exists():
+            raise HarnessMismatchError(f"{path} is missing, so the run's harness is unknown")
+        try:
+            recorded = json.loads(path.read_text(encoding="utf-8")).get("harness_hash")
+        except (ValueError, AttributeError):
+            raise HarnessMismatchError(f"{path} is not a run's info") from None
+        if recorded != harness:
+            raise HarnessMismatchError(
+                f"{run_dir} was run under harness {str(recorded)[:12]}, not the checkout's "
+                f"{harness[:12]}: its traces can't pass the gates for this harness"
+            )
+
+
 def saved_estimate(run_dirs: Sequence[Path]) -> float:
     """The estimate printed before the run started: each run directory's `total_usd`, summed."""
     total = 0.0
@@ -248,9 +276,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     parser.add_argument("--out", type=Path, default=Path("results/pilot-gates.json"))
     args = parser.parse_args(argv)
+    harness = harness_hash()
+    try:
+        check_harness(args.pilot, harness)
+    except HarnessMismatchError as error:
+        raise SystemExit(f"pilot gates: {error}") from None
     estimate = args.estimate_usd if args.estimate_usd is not None else saved_estimate(args.pilot)
     run = load_run(args.pilot, manifest_case_order())
-    gates = pilot_gates(run, estimate, harness_hash(), pilot_questions())
+    gates = pilot_gates(run, estimate, harness, pilot_questions())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(gates, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pilot gates: {'pass' if gates['pass'] else 'FAIL'}")
