@@ -4,6 +4,7 @@ Every git call here relies on the autouse `isolate_from_git_hooks` fixture in co
 drops `GIT_*` variables so a pre-push hook's `GIT_DIR` can't point these commands at this repo.
 """
 
+import json
 import re
 import runpy
 import subprocess
@@ -241,3 +242,12 @@ def test_plan_pins_the_values_the_issue_lists() -> None:
     for block in ["### System text", "### Nudge sentence", "### Search tool"]:
         section = text.split(block, 1)[1]
         assert "```text\n" in section.split("\n### ", 1)[0], block
+
+
+def test_tag_ruleset_blocks_deleting_or_moving_the_tag() -> None:
+    ruleset = json.loads((ROOT / ".github" / "rulesets" / "plan-frozen.json").read_text())
+    assert ruleset["target"] == "tag"
+    assert ruleset["enforcement"] == "active"
+    assert ruleset["conditions"]["ref_name"]["include"] == ["refs/tags/plan-frozen"]
+    assert {rule["type"] for rule in ruleset["rules"]} >= {"deletion", "update"}
+    assert ruleset["bypass_actors"] == []
