@@ -7,10 +7,11 @@
 reference of the trace it is about: `<run>/traces.jsonl.gz:<line>`, the trace's line in its run's
 trace file. A pattern is a mechanical rule over the traces and the question (`RULES`); nothing is
 judged. The gallery is the picks: a JSON list in `gallery-picks.json`, one object per entry with
-its `pattern`, the `trace` reference `find-traces` printed, and `why`, one sentence on why it
-matters. `render` checks every pick still fits its pattern and writes each as a short block: the
-question, the relevant line of each memory involved, every search and its excerpts, the answers,
-the correct answer and the sentence, with a link to every trace line it shows. `report` renders
+its `pattern`, the `trace` reference `find-traces` printed, `picked`, the mechanical tie-break that
+chose it among the pattern's candidates, and `why`, one sentence on why it matters. `render` checks
+every pick still fits its pattern and writes each as a short block: the question, the relevant line
+of each memory involved, every search and its excerpts, the answers, the correct answer and both
+sentences, with a link to every trace line it shows. `report` renders
 `gallery.md` whenever the picks file is beside its output. The format is in docs/gallery.md.
 """
 
@@ -437,27 +438,32 @@ def memory_line(memory: str, question: Question) -> str | None:
 # --- Rendering --------------------------------------------------------------------------------
 
 
+PICK_KEYS = ("pattern", "trace", "picked", "why")
+
+
 @dataclass(frozen=True)
 class Pick:
     pattern: str
     trace: str
+    picked: str
     why: str
 
 
 def read_picks(path: Path) -> list[Pick]:
-    """The picks file: a JSON list of objects with `pattern`, `trace` and `why`."""
+    """The picks file: a JSON list of objects with `pattern`, `trace`, `picked` and `why`."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, list):
         raise RunError(f"{path}: a list of picks, not {type(data).__name__}")
     picks: list[Pick] = []
     for item in data:  # pyright: ignore[reportUnknownVariableType]
-        if not isinstance(item, dict) or set(item) != {"pattern", "trace", "why"}:  # pyright: ignore[reportUnknownArgumentType]
-            raise RunError(f"{path}: each pick has exactly pattern, trace and why: {item!r}")
+        if not isinstance(item, dict) or set(item) != set(PICK_KEYS):  # pyright: ignore[reportUnknownArgumentType]
+            raise RunError(f"{path}: each pick has exactly {', '.join(PICK_KEYS)}: {item!r}")
         pick = Pick(**{key: str(value) for key, value in item.items()})  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         if pick.pattern not in PATTERNS:
             raise RunError(f"{path}: unknown pattern {pick.pattern!r}")
-        if not pick.why.strip():
-            raise RunError(f"{path}: the {pick.pattern} pick needs a why")
+        for key in ("picked", "why"):
+            if not getattr(pick, key).strip():
+                raise RunError(f"{path}: the {pick.pattern} pick needs {key}")
         if any(other.pattern == pick.pattern for other in picks):
             raise RunError(f"{path}: one pick per pattern, and {pick.pattern} has two")
         picks.append(pick)
@@ -534,7 +540,7 @@ def _searches(question: Question, located: Located) -> list[str]:
 
 
 def render_entry(
-    candidate: Candidate, why: str, contexts: Mapping[str, str], out_dir: Path
+    candidate: Candidate, pick: Pick, contexts: Mapping[str, str], out_dir: Path
 ) -> list[str]:
     """One gallery entry as Markdown lines."""
     question, focus = candidate.question, candidate.focus.trace
@@ -564,7 +570,8 @@ def render_entry(
         trace = located.trace
         answer = show_answer(question, trace.answer)
         lines += [f"**`{trace.arm}` answered** {answer}: {verdict(trace)}.", ""]
-    lines += [f"**Correct answer.** {show_correct(question)}", "", f"**Why it matters.** {why}", ""]
+    lines += [f"**Correct answer.** {show_correct(question)}", ""]
+    lines += [f"**How it was picked.** {pick.picked}", "", f"**Why it matters.** {pick.why}", ""]
     return lines
 
 
@@ -592,11 +599,12 @@ def render(picks: Sequence[Pick], run: MainRun, out_dir: Path) -> str:
         " holding part of the correct answer, then one holding a stale or trap value, then the"
         " one sharing the most such words, if it shares two. Each search lists the turns it"
         " returned and marks those holding a correct, stale or trap value. Each trace link names"
-        " the arm and the trace's line in its run's gzipped trace file.",
+        " the arm and the trace's line in its run's gzipped trace file. Each entry says how it"
+        " was picked.",
         "",
     ]
     for pick, candidate in candidates:
-        lines += render_entry(candidate, pick.why, contexts, out_dir)
+        lines += render_entry(candidate, pick, contexts, out_dir)
     return "\n".join(lines).rstrip() + "\n"
 
 

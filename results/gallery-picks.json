@@ -1,0 +1,32 @@
+[
+  {
+    "pattern": "rescued",
+    "trace": "main-claude-haiku-5-5/traces.jsonl.gz:161",
+    "picked": "The first candidate where `summary` said \"not stated\", the 1,024-token memory shows no line, and `search` searched once, getting back the correct answer and no stale or trap value.",
+    "why": "The summary kept that OPS-3395 was blocked but dropped what it was waiting on, so `summary` could only say \"not stated\", while one search on the ticket id brought back the turn that named the blocker."
+  },
+  {
+    "pattern": "decoy",
+    "trace": "main-claude-haiku-5-5/traces.jsonl.gz:966",
+    "picked": "The first candidate on `search` where it gave a stale answer after one search that returned both the correct value and a stale or trap value.",
+    "why": "The one search returned both the old backlog line and the later update, and the agent answered with the older \"To do\" instead of the later \"In progress\": finding the turn isn't enough when the conversation changed its mind."
+  },
+  {
+    "pattern": "confident-wrong",
+    "trace": "main-claude-haiku-5-5/traces.jsonl.gz:4655",
+    "picked": "The first candidate whose 1,024-token memory line holds a stale or trap value and not the correct answer.",
+    "why": "The summary stated an outdated database as settled, so the agent trusted it and never searched, though the search tool was there: a wrong summary gives no hint that it is wrong."
+  },
+  {
+    "pattern": "big-summary-won",
+    "trace": "main-claude-haiku-5-5/traces.jsonl.gz:8530",
+    "picked": "The first candidate where the 4,096-token memory's line holds the correct answer, the 1,024-token memory shows no line, and `search` made no searches.",
+    "why": "The 1,024-token summary filed the processor as an unresolved dispute (\"Braintree (Sam Andrews) vs. reversion to Stripe (PAY-2495, Kofi Becker). Unresolved.\") on a line headed \"Payments\", which the question's words don't match, while the 4,096-token one recorded the reversion to Stripe; `search` answered \"not stated\" without looking, so the bigger summary won by keeping the outcome, not by searching better."
+  },
+  {
+    "pattern": "nudge-fixed-stale",
+    "trace": "main-claude-haiku-5-5/traces.jsonl.gz:9633",
+    "picked": "The first candidate where `search` made no searches and one of `search-nudged`'s searches returned every part of the correct answer.",
+    "why": "The 1,024-token summary's list of confirmed choices still said \"Stripe replaces PayPal\", a line the question's words don't match, and without the nudge the agent answered Stripe without searching; with it, the agent searched three times and followed the change of plan through to Braintree."
+  }
+]
