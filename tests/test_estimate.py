@@ -162,7 +162,7 @@ def test_char_counter_divides_characters_by_the_measured_ratio() -> None:
     assert long - short == pytest.approx(1_000, abs=1)
 
 
-def test_best_counter_falls_back_to_characters_without_credentials() -> None:
+def test_best_counter_falls_back_to_characters_when_the_api_errors() -> None:
     said: list[str] = []
 
     def no_client() -> anthropic.Anthropic:
