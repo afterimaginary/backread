@@ -262,6 +262,39 @@ def test_project_folders_are_named_like_claude_codes() -> None:
     assert store.project_folder(Path("/a/.claude/b_c")).name == "-a--claude-b-c"
 
 
+# Folder names Claude Code 2.1.327 created for these working directories. Past 200 characters it
+# cuts the name and adds a hash of the full path; an emoji is two UTF-16 code units, so two dashes.
+LONG_DIRECTORY = (
+    "/private/tmp/backread-issue71-c2a93d51/"
+    + "/".join(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(6))
+    + "/caf\u00e9-\U0001f600"
+)
+LONG_FOLDER = (
+    "-private-tmp-backread-issue71-c2a93d51-"
+    + "-".join(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(3))
+    + "-long-folder-3-abcdefghijklmnopqrstuvwx-3clsbc"
+)
+
+
+@pytest.mark.parametrize(
+    ("directory", "folder"),
+    [
+        (LONG_DIRECTORY, LONG_FOLDER),
+        (
+            "/private/tmp/backread-issue71-c2a93d51/e\U0001f600x",
+            "-private-tmp-backread-issue71-c2a93d51-e--x",
+        ),
+    ],
+)
+def test_long_and_non_ascii_folder_names_match_claude_codes(directory: str, folder: str) -> None:
+    assert store.project_folder(Path(directory)).name == folder
+
+
+def test_a_folder_name_of_exactly_200_characters_is_not_cut() -> None:
+    assert store.folder_name("/" + "a" * 199) == "-" + "a" * 199
+    assert store.folder_name("/" + "a" * 200).startswith("-" + "a" * 199 + "-")
+
+
 def test_the_newest_transcript_for_the_folder_is_searched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

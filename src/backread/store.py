@@ -22,7 +22,7 @@ import contextlib
 import hashlib
 import os
 import pickle
-import re
+import string
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,9 +34,12 @@ from backread.transcript import BOUNDARY_SUBTYPE, Transcript, is_boundary, parse
 CACHE_FORMAT = 1
 """Bumped when the cached payload's shape changes."""
 
-# Claude Code names a project folder after the session's working directory, with every
-# character other than an ASCII letter or digit replaced by `-`.
-NOT_ALPHANUMERIC = re.compile(r"[^A-Za-z0-9]")
+# Claude Code names a project folder after the session's working directory, with every UTF-16
+# code unit other than an ASCII letter or digit replaced by `-` (so a character outside the Basic
+# Multilingual Plane, such as an emoji, becomes `--`). A name longer than 200 code units is cut to
+# 200 and followed by `-` and a hash of the full path. Checked against Claude Code 2.1.327.
+ALPHANUMERIC = frozenset(string.ascii_letters + string.digits)
+MAX_FOLDER_NAME = 200
 
 # Every compaction boundary line contains this; lines without it are not parsed.
 BOUNDARY_MARKER = BOUNDARY_SUBTYPE.encode()
@@ -62,7 +65,39 @@ def claude_dir() -> Path:
 
 def project_folder(directory: Path) -> Path:
     """The folder Claude Code keeps the transcripts of sessions started in `directory` in."""
-    return claude_dir() / "projects" / NOT_ALPHANUMERIC.sub("-", str(directory))
+    return claude_dir() / "projects" / folder_name(str(directory))
+
+
+def folder_name(path: str) -> str:
+    """The project folder name Claude Code derives from a working directory's path."""
+    name = "".join(c if c in ALPHANUMERIC else "-" * _utf16_length(c) for c in path)
+    if len(name) <= MAX_FOLDER_NAME:
+        return name
+    return f"{name[:MAX_FOLDER_NAME]}-{_base36(abs(_string_hash(path)))}"
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _string_hash(text: str) -> int:
+    """Claude Code's hash of a string: `h = h * 31 + unit` over its UTF-16 code units, wrapped
+    to a signed 32-bit integer."""
+    data = text.encode("utf-16-le")
+    value = 0
+    for i in range(0, len(data), 2):
+        value = (value * 31 + int.from_bytes(data[i : i + 2], "little")) & 0xFFFFFFFF
+    return value - (1 << 32) if value >= 1 << 31 else value
+
+
+def _base36(number: int) -> str:
+    digits = string.digits + string.ascii_lowercase
+    out = ""
+    while True:
+        number, digit = divmod(number, 36)
+        out = digits[digit] + out
+        if number == 0:
+            return out
 
 
 def find_transcript() -> Path:
