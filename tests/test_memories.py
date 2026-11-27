@@ -12,6 +12,8 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+import anthropic
+import httpx2
 import pytest
 from compactbench.providers import CompletionRequest, CompletionResponse, Provider
 from compactbench.providers.mock import MockProvider
@@ -386,6 +388,47 @@ def test_an_error_lets_calls_in_flight_finish_and_starts_no_more(tmp_path: Path)
     assert files.path(second.case_id, BUDGET, 0).exists()
     assert not files.path(second.case_id, BUDGET, 1).exists()
     assert not files.path(first.case_id, BUDGET, 0).exists()
+
+
+class RejectedWhileAnotherWaits(Provider):
+    """The first call is rejected unbilled after a pause, long enough for a second call to find
+    no room beside it under a tight cap and wait. Any other call answers."""
+
+    key = "rejected-while-another-waits"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        self.calls += 1
+        if self.calls == 1:
+            await asyncio.sleep(0.1)
+            http_request = httpx2.Request("POST", "https://api.invalid/v1/messages")
+            response = httpx2.Response(400, request=http_request)
+            raise anthropic.BadRequestError("rejected", response=response, body=None)
+        return CompletionResponse(
+            text="- a fact", prompt_tokens=10, completion_tokens=5, model=request.model
+        )
+
+
+def test_a_call_waiting_for_room_does_not_start_after_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rejected call was never billed, so its room is freed; the waiting call must still not
+    start, because the run has stopped."""
+    repo = frozen_repo(tmp_path, monkeypatch)
+    provider = RejectedWhileAnotherWaits()
+
+    with pytest.raises(anthropic.BadRequestError):
+        run(
+            ["--cases", "2", "--budget", "1024", "--max-usd", "0.02", "--concurrency", "2"],
+            files=MemoryFiles(tmp_path / "memories"),
+            provider_factory=lambda: provider,
+            repo=repo,
+        )
+
+    assert provider.calls == 1
+    assert Ledger(repo / "results" / "ledger.jsonl").entries() == []
 
 
 def test_the_estimate_names_saved_cycles_that_are_made_again(tmp_path: Path) -> None:

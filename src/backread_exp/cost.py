@@ -13,6 +13,14 @@ appends one line to the ledger. No guard can be built unless the `plan-frozen` t
 `PLAN_FROZEN_AT`, so no paid call can be made before the plan is frozen or after the tag moves.
 `GuardedModel` and `GuardedProvider` do this for the reader's calls and the compactor's.
 
+Two bounds on a call's prompt are used. The project cap holds each call at a bound that can't be
+exceeded, the request's UTF-8 length, so the project never passes it. The run cap holds it at a
+closer bound, twice the request's `cl100k_base` count, since the byte length runs about three times
+the real count and would refuse runs that fit easily. A call whose prompt or cost comes in over the
+closer bound stops the guard, so at most the calls in flight can run past `--max-usd`, and only
+when that bound was wrong. When a call would fit under the caps but for other calls still in
+flight, the guarded wrappers wait for those to land instead of giving up.
+
 The project cap is a constant here and nothing takes it as a parameter: raising it is a code
 change, visible in a diff.
 
@@ -32,9 +40,10 @@ import math
 import os
 import subprocess
 import threading
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -51,6 +60,7 @@ from compactbench.providers import (
     Provider,
 )
 from compactbench.providers.anthropic import MIN_MAX_TOKENS as ANTHROPIC_MIN_MAX_TOKENS
+from compactbench.tokens import count_tokens
 
 from backread_exp.compact import BUDGETS
 from backread_exp.model import Effort, Model, Reply, Usage, retry_delay
@@ -161,8 +171,8 @@ def worst_case_usd(model: str, *, prompt_tokens: int, max_output_tokens: int) ->
     """The most one request can cost: every prompt token at the dearest input rate, and the full
     output allowance.
 
-    `prompt_tokens` must be an upper bound on the request's prompt; see
-    `prompt_tokens_upper_bound`.
+    `prompt_tokens` should be an upper bound on the request's prompt; see
+    `prompt_tokens_upper_bound` and `prompt_tokens_close_bound`.
     """
     price = prices_for(model).for_prompt(prompt_tokens)
     dearest_input = max(price.input, price.cache_write, price.cache_read)
@@ -174,12 +184,37 @@ REQUEST_OVERHEAD_TOKENS = 1_000
 
 
 def prompt_tokens_upper_bound(*parts: str) -> int:
-    """An upper bound on the prompt tokens of a request made of `parts`.
+    """An upper bound on the prompt tokens of a request made of `parts` that can't be exceeded.
 
     No token is shorter than one byte, so the UTF-8 length bounds the token count. It
-    overestimates several times over; it only decides whether a call may start.
+    overestimates about three times over for English.
     """
     return sum(len(part.encode()) for part in parts) + REQUEST_OVERHEAD_TOKENS
+
+
+TOKENS_PER_CL100K_BOUND = 2.0
+"""Model tokens allowed per `cl100k_base` token in `prompt_tokens_close_bound`.
+
+At least `Assumptions.tokenizer_ratio`, with room for text the model's tokenizer splits finer.
+"""
+
+
+def prompt_tokens_close_bound(*parts: str) -> int:
+    """A close bound on the prompt tokens of a request made of `parts`, for the run cap.
+
+    Twice each part's `cl100k_base` count, or its UTF-8 length if that is smaller. Unlike
+    `prompt_tokens_upper_bound` it rests on an assumption about the model's tokenizer, which a
+    guard checks against every call's real usage.
+    """
+    text_tokens = sum(
+        min(len(part.encode()), math.ceil(count_tokens(part) * TOKENS_PER_CL100K_BOUND))
+        for part in parts
+    )
+    return text_tokens + REQUEST_OVERHEAD_TOKENS
+
+
+IN_FLIGHT_POLL_SECONDS = 0.25
+"""How often a guarded call waiting on calls in flight checks again."""
 
 
 # The ledger.
@@ -252,6 +287,21 @@ class SpendError(Exception):
 
 class SpendCapError(SpendError):
     """The call's worst case would go past the run's cap or the project's."""
+
+
+class CallsInFlightError(SpendCapError):
+    """The call would fit under both caps once the calls in flight are recorded.
+
+    `GuardedModel` and `GuardedProvider` wait and try again; a direct caller may do the same.
+    """
+
+
+class BoundExceededError(SpendError):
+    """An earlier call used more than the bound it was allowed under, so the guard stopped."""
+
+
+class RunStoppedError(SpendError):
+    """The run called `SpendGuard.stop`, so no new call starts."""
 
 
 class PlanNotFrozenError(SpendError):
@@ -332,7 +382,8 @@ class SpendGuard:
         every_call = union(committed, shared)
         self._project_spent = spent(every_call)
         self._run_spent = spent(every_call, run_id)
-        self._reserved = 0.0
+        self._in_flight: set[PaidCall] = set()
+        self._stopped: SpendError | None = None
         self._lock = threading.Lock()
 
     def close(self) -> None:
@@ -351,6 +402,15 @@ class SpendGuard:
     ) -> None:
         self.close()
 
+    def stop(self, reason: str) -> None:
+        """Refuse every call from now on, with `RunStoppedError`. Calls in flight still land.
+
+        A run calls this on its first error, so calls waiting for room don't start after it.
+        """
+        with self._lock:
+            if self._stopped is None:
+                self._stopped = RunStoppedError(reason)
+
     @property
     def project_spent(self) -> float:
         """Recorded spend over the whole project, this run included."""
@@ -363,37 +423,64 @@ class SpendGuard:
 
     @contextmanager
     def paid_call(
-        self, model: str, *, prompt_tokens: int, max_output_tokens: int
+        self,
+        model: str,
+        *,
+        prompt_tokens: int,
+        max_output_tokens: int,
+        certain_prompt_tokens: int | None = None,
     ) -> Generator["PaidCall"]:
         """Allow one API request, or raise `SpendCapError` before it is made.
 
+        `prompt_tokens` bounds the request's prompt for the run cap. `certain_prompt_tokens`, a
+        bound that can't be exceeded, is used for the project cap; leave it out when
+        `prompt_tokens` already is one. A request whose real prompt or cost comes in over
+        `prompt_tokens` stops the guard with `BoundExceededError`.
+
         The request's worst case is held against both caps until it is recorded, so requests in
-        flight at the same time can't overshoot together. A request that returns must be
+        flight at the same time can't overshoot together. A request that fits under both caps on
+        its own but not beside the requests in flight raises `CallsInFlightError`, a
+        `SpendCapError`, so the caller may wait and try again. A request that returns must be
         recorded with its usage. One the API rejected with a status (a 429, a 5xx other than a
         504, a 400) wasn't billed and is released. Any other error may come after billing (a
-        timeout, or a refusal a wrapper turned into an error), so the worst case is recorded as
-        an upper bound. Keep the block to one request: retries of anything but unbilled errors
-        each need their own `paid_call`.
+        timeout, or a refusal a wrapper turned into an error), so the certain worst case is
+        recorded as an upper bound. Keep the block to one request: retries of anything but
+        unbilled errors each need their own `paid_call`.
         """
         if self._lock_file.closed:
             raise SpendError("this guard is closed")
+        certain = max(prompt_tokens, certain_prompt_tokens or 0)
         worst = worst_case_usd(
             model, prompt_tokens=prompt_tokens, max_output_tokens=max_output_tokens
         )
+        certain_worst = worst_case_usd(
+            model, prompt_tokens=certain, max_output_tokens=max_output_tokens
+        )
         with self._lock:
-            if self._project_spent + self._reserved + worst > PROJECT_CAP_USD:
+            if self._stopped is not None:
+                raise type(self._stopped)(*self._stopped.args)
+            if self._project_spent + certain_worst > PROJECT_CAP_USD:
                 raise SpendCapError(
-                    f"project cap: ${self._project_spent:.4f} spent, ${self._reserved:.4f} in "
-                    f"flight, next call up to ${worst:.4f}, cap ${PROJECT_CAP_USD:.2f}"
+                    f"project cap: ${self._project_spent:.4f} spent, next call up to "
+                    f"${certain_worst:.4f}, cap ${PROJECT_CAP_USD:.2f}"
                 )
-            if self._run_spent + self._reserved + worst > self.max_usd:
+            if self._run_spent + worst > self.max_usd:
                 raise SpendCapError(
-                    f"run cap: ${self._run_spent:.4f} spent on {self.run_id!r}, "
-                    f"${self._reserved:.4f} in flight, next call up to ${worst:.4f}, "
-                    f"--max-usd {self.max_usd:.2f}"
+                    f"run cap: ${self._run_spent:.4f} spent on {self.run_id!r}, next call up to "
+                    f"${worst:.4f}, --max-usd {self.max_usd:.2f}"
                 )
-            self._reserved += worst
-        call = PaidCall(self, model, worst)
+            held = sum(c.worst_usd for c in self._in_flight)
+            held_certain = sum(c.certain_worst_usd for c in self._in_flight)
+            if (
+                self._project_spent + held_certain + certain_worst > PROJECT_CAP_USD
+                or self._run_spent + held + worst > self.max_usd
+            ):
+                raise CallsInFlightError(
+                    f"${held:.4f} held by {len(self._in_flight)} calls in flight: the next call, "
+                    f"up to ${worst:.4f}, fits once they are recorded"
+                )
+            call = PaidCall(self, model, prompt_tokens, worst, certain_worst)
+            self._in_flight.add(call)
         try:
             yield call
         except BaseException as error:
@@ -411,13 +498,13 @@ class SpendGuard:
 
     def _release(self, call: "PaidCall") -> None:
         with self._lock:
-            self._reserved -= call.worst_usd
+            self._in_flight.discard(call)
         call.recorded = True
 
     def _append(self, call: "PaidCall", usage: AnyUsage | None) -> LedgerEntry:
-        """Record `usage`, or the call's worst case when its usage is unknown."""
+        """Record `usage`, or the call's certain worst case when its usage is unknown."""
         if usage is None:
-            usd, tokens, upper_bound = call.worst_usd, (0, 0, 0, 0), True
+            usd, tokens, upper_bound = call.certain_worst_usd, (0, 0, 0, 0), True
         else:
             usd = cost_usd(call.model, usage)
             tokens = (usage.input, usage.cache_write, usage.cache_read, usage.output)
@@ -435,9 +522,17 @@ class SpendGuard:
         # recorded a second time as a failed call.
         call.recorded = True
         with self._lock:
-            self._reserved -= call.worst_usd
+            self._in_flight.discard(call)
             self._project_spent += usd
             self._run_spent += usd
+            if usage is not None and self._stopped is None:
+                prompt = prompt_tokens(usage)
+                if prompt > call.prompt_tokens or usd > call.worst_usd * (1 + 1e-9):
+                    self._stopped = BoundExceededError(
+                        f"a call to {call.model} used {prompt:,.0f} prompt tokens and "
+                        f"${usd:.4f}, over the {call.prompt_tokens:,} and ${call.worst_usd:.4f} it "
+                        "was allowed: the prompt bound was too low, so the guard has stopped"
+                    )
             # The shared copy first: if writing the second fails, the cap still counts the call.
             self.shared_ledger.append(entry)
             self.ledger.append(entry)
@@ -460,10 +555,22 @@ def _lock(path: Path) -> IO[str]:
 class PaidCall:
     """One allowed request, waiting for its usage."""
 
-    def __init__(self, guard: SpendGuard, model: str, worst_usd: float) -> None:
+    def __init__(
+        self,
+        guard: SpendGuard,
+        model: str,
+        prompt_tokens: int,
+        worst_usd: float,
+        certain_worst_usd: float,
+    ) -> None:
         self._guard = guard
         self.model = model
+        self.prompt_tokens = prompt_tokens
+        """The prompt bound the call was allowed under."""
         self.worst_usd = worst_usd
+        """Its worst case at that bound, held against the run cap."""
+        self.certain_worst_usd = certain_worst_usd
+        """Its worst case at a bound that can't be exceeded, held against the project cap."""
         self.recorded = False
         self.closed = False
 
@@ -482,7 +589,12 @@ class GuardedModel:
     """
 
     def __init__(
-        self, inner: Model, guard: SpendGuard, *, max_output_tokens: int | None = None
+        self,
+        inner: Model,
+        guard: SpendGuard,
+        *,
+        max_output_tokens: int | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         inner_cap: object = getattr(inner, "max_tokens", None)
         if isinstance(inner_cap, int):
@@ -496,6 +608,7 @@ class GuardedModel:
         self.inner = inner
         self.guard = guard
         self.max_output_tokens = max_output_tokens
+        self._sleep = sleep
 
     @property
     def name(self) -> str:
@@ -515,10 +628,8 @@ class GuardedModel:
         request = json.dumps(
             [list(messages), list(tools), tool_choice, output_schema], default=_block_dict
         )
-        bound = prompt_tokens_upper_bound(system, request)
-        with self.guard.paid_call(
-            self.name, prompt_tokens=bound, max_output_tokens=self.max_output_tokens
-        ) as call:
+        with ExitStack() as stack:
+            call = self._admit(stack, system, request)
             reply = self.inner.complete(
                 system,
                 messages,
@@ -530,6 +641,23 @@ class GuardedModel:
             )
             call.record(reply.usage)
         return reply
+
+    def _admit(self, stack: ExitStack, *parts: str) -> PaidCall:
+        """Enter a `paid_call` for a request of `parts` on `stack`, waiting while calls in flight
+        leave no room. The wait ends when they land or the guard stops."""
+        close, certain = prompt_tokens_close_bound(*parts), prompt_tokens_upper_bound(*parts)
+        while True:
+            try:
+                return stack.enter_context(
+                    self.guard.paid_call(
+                        self.name,
+                        prompt_tokens=close,
+                        max_output_tokens=self.max_output_tokens,
+                        certain_prompt_tokens=certain,
+                    )
+                )
+            except CallsInFlightError:
+                self._sleep(IN_FLIGHT_POLL_SECONDS)
 
 
 def _block_dict(block: object) -> object:
@@ -547,6 +675,7 @@ class GuardedProvider(Provider):
     retry anything that may have been billed. A CompactBench `AnthropicProvider` therefore needs
     `max_retries=1` (it then retries only 429s, which aren't billed) and an SDK client with
     `max_retries=0`. Server errors other than 504 are retried here, one `paid_call` per attempt.
+    `sleep` paces those retries and the wait for calls in flight.
     """
 
     key: ClassVar[str] = "guarded"
@@ -575,17 +704,15 @@ class GuardedProvider(Provider):
 
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
         schema = json.dumps(request.json_schema) if request.json_schema is not None else ""
-        bound = prompt_tokens_upper_bound(
-            request.system or "", request.cached_prefix or "", request.prompt, schema
-        )
+        parts = (request.system or "", request.cached_prefix or "", request.prompt, schema)
+        close, certain = prompt_tokens_close_bound(*parts), prompt_tokens_upper_bound(*parts)
         # CompactBench's Anthropic provider raises a smaller cap to this.
         max_output = max(request.max_tokens, ANTHROPIC_MIN_MAX_TOKENS)
         attempt = 1
         while True:
             try:
-                with self.guard.paid_call(
-                    request.model, prompt_tokens=bound, max_output_tokens=max_output
-                ) as call:
+                with ExitStack() as stack:
+                    call = await self._admit(stack, request.model, close, certain, max_output)
                     response = await self.inner.complete(request)
                     # CompactBench's Anthropic provider reports the uncached input as
                     # `prompt_tokens` and the cache counts in `raw`.
@@ -604,6 +731,24 @@ class GuardedProvider(Provider):
                     raise
                 await self._sleep(retry_delay(error, attempt))
                 attempt += 1
+
+    async def _admit(
+        self, stack: ExitStack, model: str, close: int, certain: int, max_output_tokens: int
+    ) -> PaidCall:
+        """Enter a `paid_call` on `stack`, waiting while calls in flight leave no room. The wait
+        ends when they land or the guard stops."""
+        while True:
+            try:
+                return stack.enter_context(
+                    self.guard.paid_call(
+                        model,
+                        prompt_tokens=close,
+                        max_output_tokens=max_output_tokens,
+                        certain_prompt_tokens=certain,
+                    )
+                )
+            except CallsInFlightError:
+                await self._sleep(IN_FLIGHT_POLL_SECONDS)
 
 
 # The run cap on the command line.

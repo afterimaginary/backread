@@ -44,6 +44,7 @@ from backread_exp.cost import (
     REPO_ROOT,
     Estimate,
     GuardedProvider,
+    RunStoppedError,
     SpendError,
     SpendGuard,
     Tokens,
@@ -161,12 +162,14 @@ async def produce(
     files: MemoryFiles,
     concurrency: int = DEFAULT_CONCURRENCY,
     on_saved: Callable[[Memory], None] = lambda memory: None,
+    on_error: Callable[[], None] = lambda: None,
 ) -> int:
     """Make and save every memory `todos` need; return how many were saved.
 
     Up to `concurrency` cases run at once. After the first error no new call starts, but calls
     already in flight finish and their memories are saved, since they may have been billed. Then
-    the first error is raised, a `SpendError` before any other.
+    the first error is raised, a `SpendError` before any other. `on_error` runs at the first
+    error; a paid run stops its guard there, so calls waiting for room don't start.
     """
     limit = asyncio.Semaphore(concurrency)
     saved = 0
@@ -193,12 +196,16 @@ async def produce(
                         if stopped:
                             return
             except Exception:
-                stopped = True
+                if not stopped:
+                    stopped = True
+                    on_error()
                 raise
 
     results = await asyncio.gather(*(one(item) for item in todos), return_exceptions=True)
     errors = [result for result in results if isinstance(result, BaseException)]
     if errors:
+        # Calls refused because the run stopped only follow the error that stopped it.
+        errors = [e for e in errors if not isinstance(e, RunStoppedError)] or errors
         raise next((e for e in errors if isinstance(e, SpendError)), errors[0])
     return saved
 
@@ -280,6 +287,7 @@ def command(
                         files=files,
                         concurrency=args.concurrency,
                         on_saved=report,
+                        on_error=lambda: guard.stop("an earlier call in this run failed"),
                     )
                 )
             finally:
