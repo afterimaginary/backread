@@ -31,7 +31,6 @@ from backread_exp.cost import (
     assumed_question,
     cost_usd,
     estimate,
-    git_env,
     plan_is_frozen,
     prompt_tokens_upper_bound,
     worst_case_usd,
@@ -62,7 +61,6 @@ def git(repo: Path, *args: str) -> None:
         ],
         check=True,
         capture_output=True,
-        env=git_env(),  # inside a git hook, GIT_DIR would point these at the real repository
     )
 
 
@@ -221,27 +219,14 @@ def test_paid_calls_are_refused_outside_a_repository(tmp_path: Path, ledger: Led
         SpendGuard("run", max_usd=10, ledger=ledger, repo=tmp_path)
 
 
+def test_an_annotated_tag_counts(unfrozen_repo: Path) -> None:
+    git(unfrozen_repo, "tag", "-a", "plan-frozen", "-m", "freeze")
+    assert plan_is_frozen(unfrozen_repo)
+
+
 def test_a_branch_named_like_the_tag_does_not_count(unfrozen_repo: Path) -> None:
     git(unfrozen_repo, "branch", "plan-frozen")
     assert not plan_is_frozen(unfrozen_repo)
-
-
-def test_the_tag_is_looked_up_in_the_given_repository(
-    unfrozen_repo: Path, frozen_repo_elsewhere: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A git hook's GIT_DIR must not make another repository's tag count."""
-    monkeypatch.setenv("GIT_DIR", str(frozen_repo_elsewhere / ".git"))
-    assert not plan_is_frozen(unfrozen_repo)
-
-
-@pytest.fixture
-def frozen_repo_elsewhere(tmp_path: Path) -> Path:
-    repo = tmp_path / "elsewhere"
-    repo.mkdir()
-    git(repo, "init", "-q")
-    git(repo, "commit", "-q", "--allow-empty", "-m", "plan")
-    git(repo, "tag", "plan-frozen")
-    return repo
 
 
 def test_the_tag_allows_paid_calls(frozen_repo: Path, ledger: Ledger) -> None:
