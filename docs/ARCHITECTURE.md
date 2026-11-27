@@ -1,8 +1,8 @@
 # Architecture
 
-Nothing is built yet. The planned components, from [the brief](brief.md):
+The components, from [the brief](brief.md). Each is planned unless marked built:
 
-- **Search module:** BM25 keyword search over a list of records, with capped snippets. Knows nothing about the benchmark or Claude Code.
+- **Search module** (`backread/search.py`, built): BM25 keyword search over `(id, text)` records, split into chunks of about 800 characters, returning capped snippets with a record id and chunk handle. Standard library only, with no knowledge of the benchmark or Claude Code. The module docstrings describe the tokeniser, chunking and snippet rules.
 - **Experiment harness:** loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question.
 - **Report:** regenerates every table and chart from saved traces.
 - **`backread` command and plugin:** reads Claude Code transcript files, indexes them with the search module, and exposes `search` and `get`.
