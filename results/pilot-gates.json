@@ -1,0 +1,119 @@
+{
+  "pass": true,
+  "harness_hash": "1398cda76bb27a34a85d08e2faaa12c4d6dcbbcc47988df8d1d52ae79b2a5d60",
+  "model": "claude-haiku-5-5",
+  "effort": "high",
+  "run_ids": [
+    "main-claude-haiku-5-5"
+  ],
+  "cases": [
+    "mixed-elite-c4-27718baeca50600b",
+    "mixed-elite-c4-600e64339fa1c0b3",
+    "mixed-elite-c4-24abb600bfb308a0"
+  ],
+  "pilot": {
+    "pass": true,
+    "model": "claude-haiku-5-5",
+    "effort": "high",
+    "expected_model": "claude-haiku-5-5",
+    "expected_effort": "high",
+    "questions": 111,
+    "by_arm": {
+      "floor": {
+        "missing": 0,
+        "extra": 0
+      },
+      "summary": {
+        "missing": 0,
+        "extra": 0
+      },
+      "summary-big": {
+        "missing": 0,
+        "extra": 0
+      },
+      "search": {
+        "missing": 0,
+        "extra": 0
+      },
+      "search-nudged": {
+        "missing": 0,
+        "extra": 0
+      },
+      "ceiling": {
+        "missing": 0,
+        "extra": 0
+      }
+    }
+  },
+  "gates": {
+    "floor": {
+      "pass": true,
+      "score": 0.0,
+      "max": 0.1
+    },
+    "ceiling": {
+      "pass": true,
+      "score": 0.95625,
+      "min": 0.88,
+      "family_scores": {
+        "buried_constraint": 0.9333333333333333,
+        "decision_override": 1.0,
+        "entity_confusion": 1.0,
+        "reference_resolution": 0.9166666666666666,
+        "numeric_precision": 1.0,
+        "conditional_scope": 0.8,
+        "task_continuity": 1.0,
+        "provenance_authority": 1.0
+      },
+      "family_min": 0.7
+    },
+    "usable": {
+      "pass": true,
+      "min_share": 0.95,
+      "by_arm": {
+        "floor": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        },
+        "summary": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        },
+        "summary-big": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        },
+        "search": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        },
+        "search-nudged": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        },
+        "ceiling": {
+          "usable": 111,
+          "questions": 111,
+          "share": 1.0
+        }
+      }
+    },
+    "caching": {
+      "pass": true,
+      "requests_checked": 99,
+      "without_cache_read": []
+    },
+    "cost": {
+      "pass": true,
+      "estimate_usd": 0.9757692,
+      "measured_usd": 0.8042760250000001,
+      "low_usd": 0.6505128,
+      "high_usd": 1.4636538
+    }
+  }
+}

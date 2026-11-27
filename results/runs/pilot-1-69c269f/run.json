@@ -1,0 +1,9 @@
+{
+  "run_id": "main-claude-haiku-5-5",
+  "model": "claude-haiku-5-5",
+  "effort": "high",
+  "question_set": "main",
+  "harness_hash": "ee6b7d879cc51e09318b3e71bb72353d19eb750af78770697894c8a1b7f2a6b4",
+  "commit": "69c269f644cd25df634e26fddddbf880067d45a9",
+  "created_at": "2026-11-27T03:47:27+00:00"
+}

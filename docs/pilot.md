@@ -1,0 +1,90 @@
+# Pilot
+
+The pilot ran all six arms on the main question set for the first 3 cases in case order (111 questions per arm), on `claude-haiku-5-5` at effort `high`. It passes all five gates. The full run may start on the harness it ran with (`1398cda76bb2…`, recorded in [`results/pilot-gates.json`](../results/pilot-gates.json)).
+
+| | |
+| --- | --- |
+| Run | `results/runs/main-claude-haiku-5-5`, from commit `41ca53b` |
+| Estimate printed before the run | $0.976 |
+| Run cap | $1.47 (1.5x the estimate, rounded up) for this run's own spend; see [the interruption](#the-run-was-interrupted-once) |
+| Measured (the cost gate: sum of the traces) | $0.804 |
+| Billed (the ledger) | $0.805 |
+
+## Gates
+
+| Gate | Threshold | Result | |
+| --- | --- | --- | --- |
+| Floor | `floor` scores at most 0.10 | 0.000 | pass |
+| Ceiling | `ceiling` scores at least 0.88, no family below 0.70 | 0.956, lowest family `conditional_scope` 0.800 | pass |
+| Usable | at least 95% usable answers in every arm | 100% in every arm | pass |
+| Caching | every `ceiling` request after the first per case, cycle and answer schema reads the cache | 99 requests checked, 0 without a cache read | pass |
+| Cost | measured between estimate / 1.5 and estimate × 1.5 ($0.651 to $1.464) | $0.804, 0.82x | pass |
+
+Two gate readings are recorded in PLAN.md's Deviations. The caching gate is read per answer schema, because the API caches each question's answer schema with the prompt. The estimator's reader output was calibrated before the pilot with a paid run on the pilot's own cases, which makes the cost gate a weaker test of the estimator.
+
+## Per arm
+
+Tokens are per question, summed over a question's requests. Dollars are measured against the estimate saved in the run's `estimate.json`. Scores are the plan's headline score (the mean of the eight family means), for orientation only.
+
+| arm | requests | input / q | cache write / q | cache read / q | output / q | searches / q | measured | estimate | ratio | score |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| floor | 111 | 532 | 0 | 0 | 70 | 0.00 | $0.010 ($0.00009/q) | $0.010 ($0.00009/q) | 1.01 | 0.000 |
+| summary | 111 | 2,208 | 0 | 0 | 174 | 0.00 | $0.034 ($0.00031/q) | $0.033 ($0.00030/q) | 1.03 | 0.492 |
+| summary-big | 111 | 6,998 | 0 | 0 | 215 | 0.00 | $0.090 ($0.00081/q) | $0.092 ($0.00083/q) | 0.97 | 0.747 |
+| search | 179 | 4,786 | 0 | 0 | 389 | 1.00 | $0.075 ($0.00067/q) | $0.095 ($0.00086/q) | 0.79 | 0.821 |
+| search-nudged | 291 | 8,689 | 0 | 0 | 530 | 2.72 | $0.126 ($0.00113/q) | $0.151 ($0.00136/q) | 0.83 | 0.881 |
+| ceiling | 111 | 149 | 3,619 | 71,994 | 407 | 0.00 | $0.470 ($0.00424/q) | $0.595 ($0.00536/q) | 0.79 | 0.956 |
+| total | 914 | | | | | | $0.804 | $0.976 | 0.82 | |
+
+The estimate's assumptions per question:
+
+| arm | input | cache write | cache read | output |
+| --- | ---: | ---: | ---: | ---: |
+| floor | 523 | 0 | 0 | 70 |
+| summary | 2,199 | 0 | 0 | 160 |
+| summary-big | 6,989 | 0 | 0 | 260 |
+| search | 6,052 | 0 | 0 | 500 |
+| search-nudged | 10,296 | 0 | 0 | 660 |
+| ceiling | 523 | 8,051 | 67,178 | 380 |
+
+Prompts match closely in the arms without search. The search arms send fewer requests than assumed (1.6 and 2.6 per question against 2 and 3), so their input is lower. `ceiling` wrote less cache than assumed, as explained next.
+
+### `ceiling` started with a warm cache
+
+This run started 77 seconds after the [superseded first pilot](#superseded-first-pilot) finished. Seven of its twelve cached prefixes (case, cycle and answer schema) were still in the cache from that run. Their first requests read the cache instead of writing it, which is why cache writes per question are 3,619 here against 8,093 in the first pilot. Had those seven been written, the run would have cost about $0.105 more: $0.909, 0.93x the estimate, still inside the gate.
+
+### The run was interrupted once
+
+The run cap then counted every ledger entry under the run id. The superseded first pilot had used the same id, `main-claude-haiku-5-5`, and its $0.905 counted against this run's $1.47 cap. So the run stopped after 495 of 666 questions, having spent $0.456 itself. That includes two requests that were in flight when it stopped and left no trace, $0.0006 together. Their questions were asked again after the resume, which is why billed spend ($0.805) is a little above the traces' sum ($0.804). It was resumed within a minute with `--max-usd 2.37`, the first pilot's $0.905 plus this run's $1.47, so its own spend was still capped at 1.5x the estimate. The resume finished the remaining 171 questions for $0.349. Four `ceiling` requests after the resume wrote the cache, for case …b308a0, cycles 0 and 4, both schemas. Each was the first request of its prefix. Every later request read it, and the caching gate covers both parts. The resume rewrote `estimate.json` with the same whole-run estimate, $0.976. The run's commit is recorded as `41ca53b…-dirty` because the ledger had uncommitted entries, not because of code changes.
+
+## `summary` against CompactBench
+
+Orientation only, not a gate. The `summary` arm reads the 1,024-token memory from CompactBench's compactor.
+
+| cycle | questions | this pilot | CompactBench published |
+| --- | ---: | ---: | ---: |
+| 0 | 54 | 0.655 | 0.73 |
+| 4 | 57 | 0.330 | 0.39 |
+
+Both are a little below the published figures, and they drop by about the same amount from cycle 0 to cycle 4. Three cases make this a rough comparison.
+
+## Superseded first pilot
+
+The first pilot (`results/runs/pilot-1-69c269f`, with its own [`pilot-gates.json`](../results/runs/pilot-1-69c269f/pilot-gates.json)) ran from commit `69c269f`. It also passed every gate: floor 0.000; ceiling 0.971 with lowest family `buried_constraint` 0.911; usable at least 99.1% in every arm; caching 99 requests, 0 misses; cost $0.905, 0.93x the estimate. Before the full run, a change to the runner's error handling (`run.py`, a harness file) merged. It doesn't change a run that has no errors, but it changes the harness hash, so the pilot was run again on the new harness. The first pilot's traces are kept for the record, and nothing reuses them.
+
+| arm | measured | estimate | ratio | score |
+| --- | ---: | ---: | ---: | ---: |
+| floor | $0.010 | $0.010 | 1.01 | 0.000 |
+| summary | $0.034 | $0.033 | 1.03 | 0.498 |
+| summary-big | $0.089 | $0.092 | 0.97 | 0.729 |
+| search | $0.077 | $0.095 | 0.81 | 0.874 |
+| search-nudged | $0.125 | $0.151 | 0.83 | 0.870 |
+| ceiling | $0.569 | $0.595 | 0.96 | 0.971 |
+| total | $0.905 | $0.976 | 0.93 | |
+
+`summary` in the first pilot scored 0.682 at cycle 0 and 0.315 at cycle 4.
+
+## Before the full run
+
+- **Run id spend.** The ledger holds $1.709 under `main-claude-haiku-5-5`, and $0.905 of that is the superseded first pilot's. The run cap counted all of it when the pilot ran. It now counts only spend made since the run directory was created (`created_at` in its `run.json`, 03:52:26 UTC here), which splits the ledger exactly: the first pilot's 916 entries ($0.905) are all earlier, this run's 916 ($0.805) all later. A full run that resumes this run id starts with $0.805 counted against its `--max-usd`.
+- **The first pilot's traces share the run id.** The traces in `results/runs/pilot-1-69c269f` still carry `run_id: main-claude-haiku-5-5`. Reports find runs by directory name (`main-*`), so they leave it out. Loading both directories as one run fails with duplicate traces.

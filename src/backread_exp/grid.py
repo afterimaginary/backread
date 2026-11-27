@@ -5,11 +5,12 @@
     uv run python -m backread_exp estimate            # the core grid, as `make estimate` prints
 
 `run` prints its estimate before the first request and refuses to start without `--max-usd`,
-which caps the run's spend over every attempt under its run id. A paid run also refuses to start
-while any memory it needs is missing. `--model fake` runs offline against `AnsweringFake`,
-priced as Haiku so its dollars can be read against an estimate, with placeholder text for any
-memory not produced yet; it makes no paid call, writes no ledger, and keeps its runs under the
-ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
+which caps the run's spend over every attempt in its run directory: ledger spend under the same
+run id from before the directory was created, by a run since moved aside, isn't counted. A paid
+run also refuses to start while any memory it needs is missing. `--model fake` runs offline
+against `AnsweringFake`, priced as Haiku so its dollars can be read against an estimate, with
+placeholder text for any memory not produced yet; it makes no paid call, writes no ledger, and
+keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
 """
 
 import argparse
@@ -200,7 +201,7 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
         commit=current_commit(),
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
-    with open_run(run_dir, info), TraceWriter(run_dir) as writer:
+    with open_run(run_dir, info) as saved, TraceWriter(run_dir) as writer:
         todo = [item for item in items if not writer.is_done(item.question_id)]
         say(f"Run {run_id} in {run_dir}: {len(items) - len(todo)} of {len(items)} questions done.")
         if not todo:
@@ -255,11 +256,16 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
         if fake:
             run_with(AnsweringFake(FAKE), lambda _, usage: cost_usd(priced_as, usage))
             return
-        with SpendGuard(run_id, max_usd=args.max_usd) as guard:
+        with SpendGuard(run_id, max_usd=args.max_usd, since=saved.created_at) as guard:
             say(
                 f"Spent so far: ${guard.run_spent:.4f} on this run, ${guard.project_spent:.4f} "
                 f"in the project. Run cap ${args.max_usd:.2f}."
             )
+            if guard.earlier_spent:
+                say(
+                    f"Not counted against the cap: ${guard.earlier_spent:.4f} under {run_id!r} "
+                    f"from before {run_dir} was created, by an earlier run."
+                )
             room = args.max_usd - guard.run_spent
             if left.total.usd > room:
                 say(
