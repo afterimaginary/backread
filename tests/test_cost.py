@@ -5,6 +5,7 @@ import asyncio
 import inspect
 import json
 import subprocess
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -98,6 +99,7 @@ def ledger(tmp_path: Path) -> Ledger:
 
 def entry(run_id: str, usd: float) -> LedgerEntry:
     return LedgerEntry(
+        id=uuid.uuid4().hex,
         time="2026-11-26T00:00:00+00:00",
         run_id=run_id,
         model=HAIKU,
@@ -194,6 +196,7 @@ def test_ledger_lines_hold_only_usage_and_cost(ledger: Ledger) -> None:
     ledger.append(entry("a", 0.25))
     (line,) = ledger.path.read_text().splitlines()
     assert set(json.loads(line)) == {
+        "id",
         "time",
         "run_id",
         "model",
@@ -426,6 +429,39 @@ def test_spend_in_another_worktree_counts_before_it_is_merged(
         assert here.run_spent == 0
 
 
+def test_spend_in_either_ledger_counts_once(frozen_repo: Path, tmp_path: Path) -> None:
+    """A clone with committed spend, a run in its main checkout, then a run in a worktree that
+    branched before that run was committed: neither ledger holds everything."""
+    committed = entry("earlier", 40.0)
+    main_ledger = Ledger(frozen_repo / "results" / "ledger.jsonl")
+    main_ledger.append(committed)
+    with SpendGuard("main", max_usd=1, ledger=main_ledger, repo=frozen_repo) as here:
+        run_until_refused(here, 2)
+        main_spend = here.run_spent
+    worktree = tmp_path / "worktree"
+    git(frozen_repo, "worktree", "add", "-q", str(worktree))
+    worktree_ledger = Ledger(worktree / "results" / "ledger.jsonl")
+    worktree_ledger.append(committed)  # its committed ledger, without the main checkout's run
+    with SpendGuard("pilot", max_usd=1, ledger=worktree_ledger, repo=worktree) as there:
+        assert there.project_spent == pytest.approx(40.0 + main_spend)
+
+
+def test_a_failed_ledger_write_is_not_recorded_twice(
+    frozen_repo: Path, ledger: Ledger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+
+    def disk_full(entry: LedgerEntry) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(ledger, "append", disk_full)
+    with pytest.raises(OSError, match="no space"):
+        run_until_refused(guard, 1)
+    # The shared copy holds the real call once, and the call stays counted.
+    assert [e.upper_bound for e in guard.shared_ledger.entries()] == [False]
+    assert guard.run_spent == pytest.approx(cost_usd(HAIKU, CALL))
+
+
 def test_a_committed_ledger_counts_even_with_no_shared_copy(
     frozen_repo: Path, ledger: Ledger
 ) -> None:
@@ -472,6 +508,27 @@ def test_guarded_model_records_each_reply(frozen_repo: Path, ledger: Ledger) -> 
         (HAIKU, 3_000, 400)
     ] * 2
     assert guard.run_spent == pytest.approx(2 * cost_usd(HAIKU, usage))
+
+
+def test_guarded_model_passes_tool_choice_and_output_schema_through(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    inner = FakeModel([text_reply("A")], name=HAIKU)
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    model = GuardedModel(inner, guard, max_output_tokens=16_000)
+    schema = {"type": "object", "properties": {"Q1": {"type": "string"}}}
+    model.complete(
+        "system",
+        [{"role": "user", "content": "q"}],
+        [],
+        "high",
+        tool_choice={"type": "none"},
+        output_schema=schema,
+    )
+    (request,) = inner.requests
+    assert request.tool_choice == {"type": "none"}
+    assert request.output_schema == schema
+    assert len(ledger.entries()) == 1
 
 
 def test_guarded_model_refuses_before_calling(frozen_repo: Path, ledger: Ledger) -> None:
@@ -640,13 +697,35 @@ async def no_sleep(seconds: float) -> None:
 def test_guarded_provider_retries_server_errors_one_paid_call_each(
     frozen_repo: Path, ledger: Ledger
 ) -> None:
-    inner = FlakyProvider([status_error(529), status_error(429)])
+    inner = FlakyProvider([status_error(529), status_error(500)])
     guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
     provider = GuardedProvider(inner, guard, sleep=no_sleep)
     assert asyncio.run(provider.complete(compactor_request())).text == "ok"
     assert inner.calls == 3
     # The rejected attempts weren't billed; only the answer is recorded.
     assert [e.upper_bound for e in ledger.entries()] == [False]
+
+
+def test_guarded_provider_leaves_rate_limits_to_the_inner_provider(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    inner = FlakyProvider([status_error(429)])
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with pytest.raises(anthropic.RateLimitError):
+        asyncio.run(GuardedProvider(inner, guard, sleep=no_sleep).complete(compactor_request()))
+    assert inner.calls == 1
+    assert ledger.entries() == []
+
+
+def test_guarded_provider_does_not_retry_gateway_timeouts(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    inner = FlakyProvider([status_error(504)])
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with pytest.raises(anthropic.InternalServerError):
+        asyncio.run(GuardedProvider(inner, guard, sleep=no_sleep).complete(compactor_request()))
+    assert inner.calls == 1
+    assert [e.upper_bound for e in ledger.entries()] == [True]
 
 
 def test_guarded_provider_does_not_retry_timeouts(frozen_repo: Path, ledger: Ledger) -> None:
@@ -665,6 +744,13 @@ def anthropic_provider(provider_retries: int, client_retries: int) -> AnthropicP
     provider._max_retries = provider_retries  # pyright: ignore[reportPrivateUsage]
     provider._client = SimpleNamespace(max_retries=client_retries)  # pyright: ignore[reportPrivateUsage]
     return provider
+
+
+def test_anthropic_provider_still_keeps_its_retry_settings_where_the_check_reads_them() -> None:
+    """The check reads two private attributes. A CompactBench upgrade renaming them fails here."""
+    source = inspect.getsource(AnthropicProvider.__init__)
+    assert "self._max_retries = max_retries" in source
+    assert "self._client" in source
 
 
 @pytest.mark.parametrize(("provider_retries", "client_retries"), [(3, 2), (1, 2), (3, 0)])

@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-Repository set up, with `make ready` / `make verify` / `make test` and the `verify` check. The practice suite loads, answers score with CompactBench's scorer, and memories come from calling CompactBench's compactor directly (tested with a stub provider only). No reader or arms yet.
+Repository set up, with `make ready` / `make verify` / `make test` and the `verify` check. The practice suite loads, answers score with CompactBench's scorer, memories come from calling CompactBench's compactor directly (tested with a stub provider only), BM25 search is built, and the model interface has a scripted fake model and an Anthropic client. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. No reader or arms yet.
 
 ## Features
 
@@ -17,18 +17,18 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Reader loop: searches capped at 3, one retry, scored and traced (#12)
+- [PLAN.md](PLAN.md) with the frozen hypotheses, prompts, seeds and pilot gates, and the CI check that keeps it frozen (#6)
+- Trace schema, writer with resume, and reader, with the [trace format](docs/trace-format.md) (#11)
 - Prices, spend ledger, hard caps (run and project) and the cost estimator (#9)
 - Model interface, scripted fake model and Anthropic client (#8)
 - BM25 search module with capped snippets (#7)
 - How memories are produced: calling CompactBench's compactor directly, with [compaction notes](docs/compaction-notes.md) (#5)
-- Practice suite loader and [dataset notes](docs/dataset-notes.md) (#3)
-- Scoring wrapper over CompactBench 0.3.0's scorer, pinned exactly (#4)
-- Package layout, dependency groups and Make targets (#2)
-- Repository setup
 
 ## Up Next
 
-1. Milestone 0 issues (filed from [docs/brief.md](docs/brief.md))
+1. Tag `plan-frozen` on main once #6 merges
+2. Milestone 1: harness with a fake model (#9, #10, #12 to #18)
 
 ## Needs Your Decision
 

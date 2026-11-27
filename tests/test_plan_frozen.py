@@ -1,0 +1,226 @@
+"""The plan-frozen check, run against throwaway git repositories, and the shape of PLAN.md.
+
+Every git call here relies on the autouse `isolate_from_git_hooks` fixture in conftest.py, which
+drops `GIT_*` variables so a pre-push hook's `GIT_DIR` can't point these commands at this repo.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "check_plan_frozen.py"
+
+PLAN = """# Plan
+
+## Hypotheses
+
+1. Something passes.
+
+## Deviations
+
+- None yet.
+"""
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "tag.gpgsign=false",
+            *args,
+        ],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+
+
+def check(repo: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(SCRIPT)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git_dir = subprocess.run(
+        ["git", "rev-parse", "--absolute-git-dir"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert Path(git_dir.stdout.strip()).resolve() == (repo / ".git").resolve()
+    (repo / "PLAN.md").write_text(PLAN)
+    git(repo, "add", "PLAN.md")
+    git(repo, "commit", "-q", "-m", "plan")
+    return repo
+
+
+def freeze(repo: Path) -> None:
+    git(repo, "tag", "plan-frozen")
+
+
+def test_passes_before_the_tag_exists(repo: Path) -> None:
+    (repo / "PLAN.md").write_text(PLAN.replace("Something", "Anything"))
+    result = check(repo)
+    assert result.returncode == 0, result.stdout
+    assert "not frozen" in result.stdout
+
+
+def test_passes_when_unchanged(repo: Path) -> None:
+    freeze(repo)
+    assert check(repo).returncode == 0
+
+
+def test_passes_when_only_deviations_change(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
+    assert check(repo).returncode == 0
+
+
+def test_fails_when_a_line_above_deviations_changes(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
+    result = check(repo)
+    assert result.returncode == 1
+    assert "+1. Something else passes." in result.stdout
+
+
+def test_fails_when_a_committed_change_is_checked_out(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("# Plan", "# Plan, revised"))
+    git(repo, "commit", "-q", "-am", "edit")
+    assert check(repo).returncode == 1
+
+
+def test_fails_when_a_recorded_deviation_is_removed(repo: Path) -> None:
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
+    git(repo, "commit", "-q", "-am", "deviation")
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN)
+    result = check(repo)
+    assert result.returncode == 1
+    assert "- 2026-12-01: fewer cases." in result.stdout
+
+
+def test_passes_when_deviations_are_added_after_recorded_ones(repo: Path) -> None:
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
+    git(repo, "commit", "-q", "-am", "deviation")
+    freeze(repo)
+    (repo / "PLAN.md").write_text(
+        PLAN.replace("- None yet.", "- 2026-12-01: fewer cases.\n- 2026-12-02: Sonnet at high.")
+    )
+    assert check(repo).returncode == 0
+
+
+def test_compares_against_the_tag_not_a_same_named_ref(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
+    git(repo, "commit", "-q", "-am", "edit")
+    # `plan-frozen` alone would resolve to refs/plan-frozen before refs/tags/plan-frozen.
+    git(repo, "update-ref", "refs/plan-frozen", "HEAD")
+    assert check(repo).returncode == 1
+
+
+def test_fails_when_the_deviations_heading_is_removed(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("## Deviations\n", ""))
+    assert check(repo).returncode == 1
+
+
+def test_fails_when_plan_is_deleted(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").unlink()
+    assert check(repo).returncode == 1
+
+
+def test_refuses_a_shallow_clone(repo: Path, tmp_path: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- A later note."))
+    git(repo, "commit", "-q", "-am", "second")
+    shallow = tmp_path / "shallow"
+    subprocess.run(
+        ["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)],
+        check=True,
+        capture_output=True,
+    )
+    result = check(shallow)
+    assert result.returncode == 1
+    assert "shallow" in result.stdout
+
+
+def test_plan_has_one_deviations_section_at_the_end() -> None:
+    text = (ROOT / "PLAN.md").read_text(encoding="utf-8")
+    headings = re.findall(r"^## .+$", text, flags=re.MULTILINE)
+    assert headings.count("## Deviations") == 1
+    assert headings[-1] == "## Deviations"
+
+
+def test_plan_covers_every_item_the_freeze_needs() -> None:
+    text = (ROOT / "PLAN.md").read_text(encoding="utf-8")
+    for heading in [
+        "## Hypotheses",
+        "### Summary state",
+        "## Seeds and question sets",
+        "### System text",
+        "### Nudge sentence",
+        "### Search tool",
+        "## Arms",
+        "## Intervals",
+        "## Pilot",
+        "## Sizing rule",
+    ]:
+        assert re.search(rf"^{re.escape(heading)}$", text, flags=re.MULTILINE), heading
+    hypotheses = text.split("## Hypotheses", 1)[1].split("\n## ", 1)[0]
+    assert len(re.findall(r"^\d\. \*\*", hypotheses, flags=re.MULTILINE)) == 4
+    assert hypotheses.count("*Passes if*") == 4
+
+
+def test_plan_pins_the_values_the_issue_lists() -> None:
+    text = (ROOT / "PLAN.md").read_text(encoding="utf-8")
+    for value in [
+        # Search caps
+        "search(query, k=3, snippet_chars=500, total_chars=1600)",
+        "At most **3 calls per question**",
+        # Reader models and efforts
+        "| Main | `claude-haiku-5-5` | `high` |",
+        "| Second model | `claude-sonnet-5-5` | `medium` |",
+        # Seeds
+        "| Case order | `20261126` |",
+        "| Question sampling | `20261127` |",
+        "| Bootstrap | `20261128` |",
+        # Bootstrap
+        "1,000 resamples",
+        # Sizing rule
+        "48, then 24, then 12 cases",
+        "48, then 32, 24, 16, 12 cases",
+        "**$60**",
+    ]:
+        assert value in text, value
+    for state in ["*held*", "*missing*", "*misled*"]:
+        assert f"| {state} |" in text, state
+    gates = text.split("## Pilot", 1)[1].split("\n## ", 1)[0]
+    rows = re.findall(r"^\| (Floor|Ceiling|Usable answers|Caching|Cost) \|", gates, re.MULTILINE)
+    assert rows == ["Floor", "Ceiling", "Usable answers", "Caching", "Cost"]
+    for block in ["### System text", "### Nudge sentence", "### Search tool"]:
+        section = text.split(block, 1)[1]
+        assert "```text\n" in section.split("\n### ", 1)[0], block

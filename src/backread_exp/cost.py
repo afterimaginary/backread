@@ -18,10 +18,10 @@ change, visible in a diff.
 
 Each call is written to two ledgers. `results/ledger.jsonl` in the checkout is the record that is
 committed with a run's results. A second copy in the repository's shared git directory sees the
-calls of every checkout and worktree on this machine, merged or not. Project spend is the larger
-of the two totals. A guard holds a lock in that shared directory for as long as it is open, so
-only one paid run goes at a time on the machine. It reads the ledgers once, when it is built.
-Threads within one run may share it.
+calls of every checkout and worktree on this machine, merged or not. Project spend counts every
+entry found in either, once. A guard holds a lock in that shared directory for as long as it is
+open, so only one paid run goes at a time on the machine. It reads the ledgers once, when it is
+built. Threads within one run may share it.
 """
 
 import argparse
@@ -32,7 +32,8 @@ import math
 import os
 import subprocess
 import threading
-from collections.abc import Awaitable, Callable, Generator, Sequence
+import uuid
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -42,7 +43,7 @@ from typing import IO, Any, ClassVar, Self
 
 import anthropic
 from anthropic import BaseModel
-from anthropic.types import MessageParam, ToolParam
+from anthropic.types import MessageParam, ToolChoiceParam, ToolParam
 from compactbench.providers import (
     AnthropicProvider,
     CompletionRequest,
@@ -52,7 +53,7 @@ from compactbench.providers import (
 from compactbench.providers.anthropic import MIN_MAX_TOKENS as ANTHROPIC_MIN_MAX_TOKENS
 
 from backread_exp.compact import BUDGETS
-from backread_exp.model import RETRYABLE_ERRORS, Effort, Model, Reply, Usage, retry_delay
+from backread_exp.model import Effort, Model, Reply, Usage, retry_delay
 
 PROJECT_CAP_USD = 100.0
 """Total spend allowed over the whole project, every run included."""
@@ -184,8 +185,11 @@ def prompt_tokens_upper_bound(*parts: str) -> int:
 
 @dataclass(frozen=True, slots=True)
 class LedgerEntry:
-    """One paid call. Holds no headers, ids or account details: only what the call used and cost."""
+    """One paid call. Holds no headers, request ids or account details: only what the call used
+    and cost."""
 
+    id: str
+    """Random, so an entry found in both ledgers is counted once."""
     time: str
     run_id: str
     model: str
@@ -230,6 +234,11 @@ class Ledger:
 def spent(entries: Sequence[LedgerEntry], run_id: str | None = None) -> float:
     """Dollars in `entries`, or in those of one run."""
     return sum(e.usd for e in entries if run_id is None or e.run_id == run_id)
+
+
+def union(*ledgers: Sequence[LedgerEntry]) -> list[LedgerEntry]:
+    """Every entry in any of `ledgers`, each counted once."""
+    return list({entry.id: entry for entries in ledgers for entry in entries}.values())
 
 
 # The guard.
@@ -316,8 +325,9 @@ class SpendGuard:
         except LedgerError:
             self.close()
             raise
-        self._project_spent = max(spent(committed), spent(shared))
-        self._run_spent = max(spent(committed, run_id), spent(shared, run_id))
+        every_call = union(committed, shared)
+        self._project_spent = spent(every_call)
+        self._run_spent = spent(every_call, run_id)
         self._reserved = 0.0
         self._lock = threading.Lock()
 
@@ -409,6 +419,7 @@ class SpendGuard:
             tokens = (usage.input, usage.cache_write, usage.cache_read, usage.output)
             upper_bound = False
         entry = LedgerEntry(
+            uuid.uuid4().hex,
             datetime.now(UTC).isoformat(timespec="seconds"),
             self.run_id,
             call.model,
@@ -416,14 +427,16 @@ class SpendGuard:
             usd=usd,
             upper_bound=upper_bound,
         )
+        # Settled before writing: if a write fails, the call stays counted in memory and isn't
+        # recorded a second time as a failed call.
+        call.recorded = True
         with self._lock:
-            # The shared copy first: if writing the second fails, the cap still counts the call.
-            self.shared_ledger.append(entry)
-            self.ledger.append(entry)
             self._reserved -= call.worst_usd
             self._project_spent += usd
             self._run_spent += usd
-        call.recorded = True
+            # The shared copy first: if writing the second fails, the cap still counts the call.
+            self.shared_ledger.append(entry)
+            self.ledger.append(entry)
         return entry
 
 
@@ -461,7 +474,7 @@ class GuardedModel:
     """A `Model` whose every call goes through a `SpendGuard`. The reader's paid calls use it.
 
     The worst case uses the inner model's `max_tokens` when it has one (`AnthropicModel` does);
-    otherwise pass `max_output_tokens`. Extra keyword arguments to `complete` are passed through.
+    otherwise pass `max_output_tokens`.
     """
 
     def __init__(
@@ -491,15 +504,25 @@ class GuardedModel:
         tools: Sequence[ToolParam],
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
-        **options: Any,
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
     ) -> Reply:
-        request = json.dumps([list(messages), list(tools), options], default=_block_dict)
+        request = json.dumps(
+            [list(messages), list(tools), tool_choice, output_schema], default=_block_dict
+        )
         bound = prompt_tokens_upper_bound(system, request)
         with self.guard.paid_call(
             self.name, prompt_tokens=bound, max_output_tokens=self.max_output_tokens
         ) as call:
             reply = self.inner.complete(
-                system, messages, tools, effort, cache_breakpoints, **options
+                system,
+                messages,
+                tools,
+                effort,
+                cache_breakpoints,
+                tool_choice=tool_choice,
+                output_schema=output_schema,
             )
             call.record(reply.usage)
         return reply
@@ -571,7 +594,8 @@ class GuardedProvider(Provider):
                         )
                     )
                 return response
-            except RETRYABLE_ERRORS as error:
+            except anthropic.InternalServerError as error:
+                # 429s are already retried inside CompactBench's provider.
                 if not is_unbilled(error) or attempt >= self.max_attempts:
                     raise
                 await self._sleep(retry_delay(error, attempt))

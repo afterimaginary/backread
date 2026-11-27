@@ -151,6 +151,35 @@ def test_request_body() -> None:
     }
 
 
+def test_tool_choice_and_output_schema_reach_the_request() -> None:
+    schema = {"type": "object", "properties": {"Q1": {"type": "string"}}, "required": ["Q1"]}
+    model, recorder, _ = anthropic_model(respond(200, "text"))
+    model.complete(
+        "Answer in JSON.",
+        QUESTION,
+        [SEARCH],
+        "high",
+        tool_choice={"type": "none"},
+        output_schema=schema,
+    )
+    [body] = recorder.bodies
+    assert body["tool_choice"] == {"type": "none"}
+    assert body["output_config"] == {
+        "effort": "high",
+        "format": {"type": "json_schema", "schema": schema},
+    }
+
+
+def test_fake_records_tool_choice_and_output_schema() -> None:
+    schema = {"type": "object"}
+    model = FakeModel([text_reply("{}")])
+    model.complete(
+        "system", QUESTION, [SEARCH], "high", tool_choice={"type": "none"}, output_schema=schema
+    )
+    [request] = model.requests
+    assert (request.tool_choice, request.output_schema) == ({"type": "none"}, schema)
+
+
 def test_request_without_tools_offers_none() -> None:
     model, recorder, _ = anthropic_model(respond(200, "text"))
     model.complete("Answer in JSON.", QUESTION, [], "medium")
@@ -213,6 +242,17 @@ def test_server_errors_back_off() -> None:
     assert model.complete("system", QUESTION, [], "high").stop_reason == "end_turn"
     assert len(recorder.bodies) == 3
     assert sleeps == [2.0, 4.0]
+
+
+def test_gateway_timeout_is_not_retried() -> None:
+    # A 504 may come after the request ran and was billed, so it is not sent again.
+    model, recorder, sleeps = anthropic_model(
+        respond(504, "overloaded_error"), respond(200, "text")
+    )
+    with pytest.raises(anthropic.InternalServerError):
+        model.complete("system", QUESTION, [], "high")
+    assert len(recorder.bodies) == 1
+    assert sleeps == []
 
 
 def test_retry_after_is_capped_and_read_in_milliseconds() -> None:
