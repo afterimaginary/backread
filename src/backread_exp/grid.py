@@ -4,13 +4,15 @@
         --model claude-haiku-5-5 --max-usd 2
     uv run python -m backread_exp estimate            # the core grid, as `make estimate` prints
 
-`run` prints its estimate before the first request and refuses to start without `--max-usd`,
-which caps the run's spend over every attempt in its run directory: ledger spend under the same
-run id from before the directory was created, by a run since moved aside, isn't counted. A paid
-run also refuses to start while any memory it needs is missing. `--model fake` runs offline
-against `AnsweringFake`, priced as Haiku so its dollars can be read against an estimate, with
-placeholder text for any memory not produced yet; it makes no paid call, writes no ledger, and
-keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
+A paid `run`, and `estimate --counter api`, refuse to start when the SDK finds no Anthropic API
+credentials. `run` prints its estimate before the first request and refuses to start without
+`--max-usd`, which caps the run's spend over every attempt in its run directory: ledger spend
+under the same run id from before the directory was created, by a run since moved aside, isn't
+counted. A paid run also refuses to start while any memory it needs is missing. `--model fake`
+runs offline against `AnsweringFake`, priced as Haiku so its dollars can be read against an
+estimate, with placeholder text for any memory not produced yet; it makes no paid call, writes no
+ledger, and keeps its runs under the ignored `data/cache/fake-runs/` unless `--runs-dir` says
+otherwise.
 
 Each start saves the whole run's estimate as `estimate.json`. A start of at most
 `gates.PILOT_CASES` cases also saves it as `pilot-estimate.json`, which the pilot's cost gate
@@ -47,6 +49,7 @@ from backread_exp.estimate import (
     best_counter,
     estimate_run,
     format_estimate,
+    has_credentials,
 )
 from backread_exp.gates import PILOT_CASES, harness_hash, save_pilot_estimate
 from backread_exp.memories import estimate_memories
@@ -198,11 +201,26 @@ def spec_for(
     return RunSpec(model, effort, question_set or default_set, tuple(arms), cases)
 
 
+NO_CREDENTIALS = (
+    "no Anthropic API credentials found; set an API key in the environment or run `ant auth login`"
+)
+
+
+def require_credentials() -> None:
+    """Refuse a paid command before it does any work if the SDK finds no credentials, rather
+    than let the first request die with the SDK's bare `TypeError`."""
+    with anthropic.Anthropic() as client:
+        if not has_credentials(client):
+            raise RunError(NO_CREDENTIALS)
+
+
 def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
     spec = spec_for(args.model, args.arms, args.cases, args.effort, args.question_set)
+    fake = spec.model == FAKE
+    if not fake:
+        require_credentials()
     harness = harness_hash()
     check_size(spec.cases, args.gates, harness)  # before loading anything
-    fake = spec.model == FAKE
     run_id: str = args.run_id or f"{spec.question_set}-{spec.model}"
     run_dir: Path = (args.runs_dir or (FAKE_RUNS_DIR if fake else RUNS_DIR)) / run_id
     items = grid(select(read_manifest(), spec.question_set, spec.cases), spec.arms)
@@ -322,6 +340,8 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
         ]
         if given:
             raise RunError(f"{', '.join(given)} need --model; the core grid fixes them")
+    if args.counter == "api":
+        require_credentials()
     cases = practice_cases()
     manifest = read_manifest()
     memories = MemoryFiles()
