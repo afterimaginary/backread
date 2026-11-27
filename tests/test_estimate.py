@@ -6,6 +6,7 @@ from typing import Any
 
 import anthropic
 import pytest
+from anthropic.lib.credentials import AccessToken
 from anthropic.types import MessageParam, ToolParam
 from grid_fixtures import CASES, QUESTIONS_PER_CYCLE, Memories, NoMemories, case, entries
 
@@ -18,6 +19,7 @@ from backread_exp.estimate import (
     best_counter,
     estimate_run,
     format_estimate,
+    has_credentials,
 )
 from backread_exp.model import Effort
 from backread_exp.run import grid
@@ -188,3 +190,14 @@ def test_best_counter_does_not_hide_other_type_errors() -> None:
 
     with pytest.raises(TypeError, match="unexpected keyword"):
         best_counter(MODEL, client=broken, say=print)
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_has_credentials_sees_what_the_sdk_found() -> None:
+    assert not has_credentials(anthropic.Anthropic())
+    assert has_credentials(anthropic.Anthropic(auth_token="a token"))
+
+    def provider(*, force_refresh: bool = False) -> AccessToken:
+        return AccessToken("a token")
+
+    assert has_credentials(anthropic.Anthropic(credentials=provider))

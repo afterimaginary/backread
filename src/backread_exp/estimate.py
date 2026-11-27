@@ -136,28 +136,41 @@ class ApiCounter:
         return counted.input_tokens
 
 
+NO_CREDENTIALS = (
+    "no Anthropic API credentials found; set an API key in the environment or run `ant auth login`"
+)
+
+
+def has_credentials(client: anthropic.Anthropic) -> bool:
+    """Whether the SDK found credentials for `client`, checked without sending anything.
+
+    The SDK finds credentials itself, from the environment or an `ant auth login` profile. When
+    it finds none, building the client still works and the first request raises a bare
+    `TypeError` ("Could not resolve authentication method"), so callers check this first. It
+    mirrors the SDK's own check: an auth header from a key or token, or a credentials provider.
+    """
+    return bool(client.auth_headers) or client.credentials is not None
+
+
 def best_counter(
     model: str,
     *,
     client: Callable[[], anthropic.Anthropic] = anthropic.Anthropic,
     say: Callable[[str], None] = print,
 ) -> TokenCounter:
-    """`ApiCounter` if the API answers for `model` with the credentials found, else `CharCounter`.
-
-    The SDK finds credentials itself, from the environment or an `ant auth login` profile. When
-    it finds none it raises a `TypeError` ("Could not resolve authentication method") on the
-    first request rather than an `AnthropicError`, so that one is caught too.
-    """
+    """`ApiCounter` if the API answers for `model` with the credentials found, else
+    `CharCounter`."""
     try:
-        counter = ApiCounter(client().with_options(max_retries=8))
+        made = client()
+        if not has_credentials(made):
+            say(
+                "Token counting unavailable (no API credentials found); estimating from characters."
+            )
+            return CharCounter()
+        counter = ApiCounter(made.with_options(max_retries=8))
         counter.count(model, [{"role": "user", "content": "hi"}], [], PROBE_SCHEMA, "low")
     except anthropic.AnthropicError as error:
         say(f"Token counting unavailable ({type(error).__name__}); estimating from characters.")
-        return CharCounter()
-    except TypeError as error:
-        if "authentication" not in str(error):
-            raise
-        say("Token counting unavailable (no API credentials found); estimating from characters.")
         return CharCounter()
     return counter
 

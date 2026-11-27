@@ -4,7 +4,9 @@
         --model claude-haiku-5-5 --max-usd 2
     uv run python -m backread_exp estimate            # the core grid, as `make estimate` prints
 
-`run` prints its estimate before the first request and refuses to start without `--max-usd`,
+A paid `run`, and `estimate --counter api`, refuse to start when the SDK finds no Anthropic API
+credentials. `run` prints its estimate before the first request and refuses to start without
+`--max-usd`,
 which caps the run's spend over every attempt in its run directory: ledger spend under the same
 run id from before the directory was created, by a run since moved aside, isn't counted. A paid
 run also refuses to start while any memory it needs is missing. `--model fake` runs offline
@@ -39,6 +41,7 @@ from backread_exp.cost import (
 )
 from backread_exp.dataset import Case, load_practice
 from backread_exp.estimate import (
+    NO_CREDENTIALS,
     ApiCounter,
     CharCounter,
     RunEstimate,
@@ -47,6 +50,7 @@ from backread_exp.estimate import (
     best_counter,
     estimate_run,
     format_estimate,
+    has_credentials,
 )
 from backread_exp.gates import PILOT_CASES, harness_hash, save_pilot_estimate
 from backread_exp.memories import estimate_memories
@@ -198,11 +202,20 @@ def spec_for(
     return RunSpec(model, effort, question_set or default_set, tuple(arms), cases)
 
 
+def require_credentials() -> None:
+    """Refuse a paid command before it does any work if the SDK finds no credentials, rather
+    than let the first request die with the SDK's bare `TypeError`."""
+    if not has_credentials(anthropic.Anthropic()):
+        raise RunError(NO_CREDENTIALS)
+
+
 def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
     spec = spec_for(args.model, args.arms, args.cases, args.effort, args.question_set)
+    fake = spec.model == FAKE
+    if not fake:
+        require_credentials()
     harness = harness_hash()
     check_size(spec.cases, args.gates, harness)  # before loading anything
-    fake = spec.model == FAKE
     run_id: str = args.run_id or f"{spec.question_set}-{spec.model}"
     run_dir: Path = (args.runs_dir or (FAKE_RUNS_DIR if fake else RUNS_DIR)) / run_id
     items = grid(select(read_manifest(), spec.question_set, spec.cases), spec.arms)
@@ -322,6 +335,8 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
         ]
         if given:
             raise RunError(f"{', '.join(given)} need --model; the core grid fixes them")
+    if args.counter == "api":
+        require_credentials()
     cases = practice_cases()
     manifest = read_manifest()
     memories = MemoryFiles()

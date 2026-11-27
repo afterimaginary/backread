@@ -371,6 +371,12 @@ def test_the_command_refuses_more_than_three_cases_before_loading_anything(
     assert not (tmp_path / "main-fake").exists()
 
 
+@pytest.fixture
+def credentials_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let a paid run past its credentials check; its model and counter are faked anyway."""
+    monkeypatch.setattr(cli, "require_credentials", lambda: None)
+
+
 def synthetic_data(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
     monkeypatch.setattr(cli, "read_manifest", entries)
@@ -473,6 +479,7 @@ class FailsWhileAnotherAsks:
         return self._inner.complete(*args, **kwargs)
 
 
+@pytest.mark.usefixtures("credentials_found")
 def test_an_error_in_a_paid_run_stops_every_further_paid_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -524,6 +531,7 @@ class PaidFake(AnsweringFake):
         super().__init__("claude-haiku-5-5")
 
 
+@pytest.mark.usefixtures("credentials_found")
 def test_a_paid_run_caps_only_spend_since_its_directory_was_created(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -640,6 +648,7 @@ def test_run_locks_are_ignored() -> None:
     assert ignored.returncode == 0
 
 
+@pytest.mark.usefixtures("credentials_found")
 def test_a_paid_run_refuses_to_start_without_its_memories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -697,6 +706,50 @@ def test_estimate_without_credentials_falls_back_to_characters(
     )
     assert f"prompts counted by {CharCounter.name}" in said[1]
     assert any(line.split()[:1] == ["total"] and "$" in line for line in said)
+
+
+NO_CREDENTIALS_LINE = (
+    "error: no Anthropic API credentials found; "
+    "set an API key in the environment or run `ant auth login`"
+)
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_a_paid_run_without_credentials_stops_before_doing_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_work(*args: object, **kwargs: object) -> None:
+        raise AssertionError("did work before checking for credentials")
+
+    for name in ("harness_hash", "check_size", "practice_cases", "read_manifest", "best_counter"):
+        monkeypatch.setattr(cli, name, no_work)
+    args = run_args(tmp_path, "--cases", "1", "--max-usd", "1")
+    args[4] = "claude-haiku-5-5"
+    assert main(args) == 1
+    assert lines(capsys) == [f"run: {NO_CREDENTIALS_LINE}"]
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_a_fake_run_needs_no_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    synthetic_data(monkeypatch)
+    assert main(run_args(tmp_path, "--cases", "1", "--max-usd", "1")) == 0
+    assert lines(capsys)[-1].startswith("Done: ")
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_estimate_with_the_api_counter_and_no_credentials_stops_before_doing_anything(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_work(*args: object, **kwargs: object) -> None:
+        raise AssertionError("did work before checking for credentials")
+
+    for name in ("practice_cases", "read_manifest", "MemoryFiles"):
+        monkeypatch.setattr(cli, name, no_work)
+    assert main(["estimate", "--counter", "api", "--model", "claude-haiku-5-5"]) == 1
+    assert lines(capsys) == [f"estimate: {NO_CREDENTIALS_LINE}"]
 
 
 def core_grid(
