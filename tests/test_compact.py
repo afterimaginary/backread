@@ -20,9 +20,9 @@ from backread_exp.dataset import SUITE, load_practice
 pytestmark = pytest.mark.integration
 
 
-def stub_summaries() -> list[str]:
-    """One canned summary per cycle, each well over the larger budget."""
-    return ["\n".join(f"- cycle {c} fact {n}" for n in range(2000)) for c in range(5)]
+def stub_summaries(facts: int = 2000) -> list[str]:
+    """One canned summary per cycle. The default length is well over the larger budget."""
+    return ["\n".join(f"- cycle {c} fact {n}" for n in range(facts)) for c in range(5)]
 
 
 @pytest.mark.parametrize("budget", BUDGETS)
@@ -37,25 +37,23 @@ def test_one_memory_per_cycle_within_budget(budget: int) -> None:
     assert all(call.model == COMPACTOR_MODEL for call in provider.calls)
     assert all(0 < m.tokens <= budget for m in memories)
     assert all(f"cycle {m.cycle} fact 0" in m.text for m in memories)
-    # Each later request carries the previous memory, never the earlier turns.
-    assert "PREVIOUSLY COMPACTED CONTEXT" not in provider.calls[0].prompt
-    for call, previous in zip(provider.calls[1:], memories, strict=False):
-        assert previous.text.removeprefix("SUMMARY:\n") in call.prompt
+    # Later requests never carry the earlier turns.
     first_turn = case.cycles[0].turns[0].content
     assert first_turn in provider.calls[0].prompt
     assert all(first_turn not in call.prompt for call in provider.calls[1:])
 
 
-def test_matches_compactbench_runner() -> None:
+@pytest.mark.parametrize("budget", BUDGETS)
+@pytest.mark.parametrize("facts", [2000, 20], ids=["trimmed", "fits"])
+def test_matches_compactbench_runner(budget: int, facts: int) -> None:
     """Same compactor prompts and the same memory text as CompactBench's own cycle runner."""
-    budget = BUDGETS[0]
     case = load_practice()[0]
-    ours = MockProvider(responses=stub_summaries())
+    ours = MockProvider(responses=stub_summaries(facts))
     memories = asyncio.run(produce_memories(case, budget=budget, provider=ours))
 
     generated = expand_suite(get_suite(SUITE))[0]
     assert generated.case_id == case.case_id
-    theirs = MockProvider(responses=stub_summaries())
+    theirs = MockProvider(responses=stub_summaries(facts))
     compactor_provider = CountingProvider(theirs)
     compactor = SectionedSummaryCompactor(compactor_provider, COMPACTOR_MODEL)
 
@@ -81,3 +79,4 @@ def test_matches_compactbench_runner() -> None:
 
     assert [call.prompt for call in ours.calls] == [call.prompt for call in theirs.calls]
     assert [m.text for m in memories] == visible
+    assert all((m.tokens < budget - 8) == (facts == 20) for m in memories)

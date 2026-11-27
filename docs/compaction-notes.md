@@ -34,7 +34,7 @@ The stub returns summaries longer than either budget, so these memories show the
 
 ## What the memory producer needs (Milestone 1)
 
-- **Its own provider.** CompactBench's `AnthropicProvider` can't be used, for the credentials reason above. The memory producer needs a small `compactbench.providers.Provider` subclass whose `complete` sends the same request through a bare `anthropic.AsyncAnthropic()`: one user message, `max_tokens`, and `output_config.effort`, with no sampling parameters. `produce_memories` takes any provider, so nothing else changes.
+- **Its own credentials, CompactBench's request handling.** CompactBench's `AnthropicProvider` can't be used as is, for the credentials reason above, but its `complete` should be kept: it raises `max_tokens` to at least 1,024, retries transient and overload errors with backoff, and raises when thinking uses up `max_tokens` before any text. The simplest way is a subclass that overrides only `__init__` to set `self._client = anthropic.AsyncAnthropic()`. That relies on a private attribute, which the exact CompactBench pin makes safe. `produce_memories` takes any provider, so nothing else changes.
 - **Not checked yet: a real call.** Whether that client picks up the `ant auth login` profile, and what Haiku's summaries actually look like at each budget, need a paid call. This spike made none; the first real memories come from the pilot.
 
 ## Defaults the compactor runs at

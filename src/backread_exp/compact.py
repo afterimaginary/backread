@@ -36,46 +36,40 @@ class Memory:
     """The memory exactly as CompactBench's reader would see it."""
     tokens: int
     """`cl100k_base` tokens in `text`; never more than `budget`."""
-    prompt_tokens: int
-    completion_tokens: int
-    """Usage reported by the provider for this cycle's compaction call."""
 
 
-async def produce_memories(
-    case: Case, *, budget: int, provider: Provider, model: str = COMPACTOR_MODEL
-) -> list[Memory]:
+async def produce_memories(case: Case, *, budget: int, provider: Provider) -> list[Memory]:
     """Compact every cycle of `case` in order and return one memory per cycle.
 
     Each cycle's request holds the previous cycle's artifact and only the turns since, as in
     CompactBench's runner. The memory is the rendered artifact, cut to `budget` tokens if the
     compactor overran it, which is the text the runner's reader would see.
     """
-    compactor = SectionedSummaryCompactor(provider, model)
+    compactor = SectionedSummaryCompactor(provider, COMPACTOR_MODEL)
     previous: CompactionArtifact | None = None
     memories: list[Memory] = []
-    for cycle in case.cycles:
-        request = CompactionRequest(
-            cycle=cycle.index,
-            turns=_compactbench_turns(cycle.turns),
-            previous_artifact=previous,
-            token_budget=budget,
-        )
-        artifact = await compactor.compact(request)
-        text = head_tokens(render_artifact(artifact), budget)
-        metadata = artifact.method_metadata
-        memories.append(
-            Memory(
-                case_id=case.case_id,
+    try:
+        for cycle in case.cycles:
+            request = CompactionRequest(
                 cycle=cycle.index,
-                budget=budget,
-                text=text,
-                tokens=count_tokens(text),
-                prompt_tokens=int(metadata.get("prompt_tokens", 0)),
-                completion_tokens=int(metadata.get("completion_tokens", 0)),
+                turns=_compactbench_turns(cycle.turns),
+                previous_artifact=previous,
+                token_budget=budget,
             )
-        )
-        previous = artifact
-    await compactor.aclose()
+            artifact = await compactor.compact(request)
+            text = head_tokens(render_artifact(artifact), budget)
+            memories.append(
+                Memory(
+                    case_id=case.case_id,
+                    cycle=cycle.index,
+                    budget=budget,
+                    text=text,
+                    tokens=count_tokens(text),
+                )
+            )
+            previous = artifact
+    finally:
+        await compactor.aclose()
     return memories
 
 
