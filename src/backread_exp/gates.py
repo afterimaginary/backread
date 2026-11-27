@@ -33,7 +33,9 @@ from backread_exp.analyze import (
     manifest_case_order,
     question_key,
 )
+from backread_exp.reader import schema_key
 from backread_exp.sample import read_manifest, select
+from backread_exp.scoring import ProbeFormat
 from backread_exp.trace import Trace
 
 PILOT_MODEL = "claude-haiku-5-5"
@@ -123,17 +125,20 @@ def _usable_gate(run: Run) -> dict[str, Any]:
 
 
 def _caching_gate(run: Run) -> dict[str, Any]:
-    """Every `ceiling` request but the first per case and cycle read from the cache.
+    """Every `ceiling` request but the first per case, cycle and answer schema read the cache.
 
-    A case and cycle's questions are taken in the order they started; the first request of the
-    first question writes the cache, and every later request, retries included, must read it.
+    The API caches the answer schema with the prompt, so each schema has its own cached prefix
+    (`reader.schema_key`; PLAN.md, Deviations). A case, cycle and schema's questions are taken in
+    the order they started; the first request of the first question writes the cache, and every
+    later request, retries included, must read it.
     """
-    groups: dict[tuple[str, int], list[Trace]] = defaultdict(list)
+    groups: dict[tuple[str, int, str], list[Trace]] = defaultdict(list)
     for trace in run.arms.get("ceiling", ()):
-        groups[(trace.case_id, trace.cycle)].append(trace)
+        schema = schema_key(ProbeFormat(trace.result.format))
+        groups[(trace.case_id, trace.cycle, schema)].append(trace)
     checked = 0
     misses: list[dict[str, Any]] = []
-    for (case_id, cycle), traces in groups.items():
+    for (case_id, cycle, _), traces in groups.items():
         traces = sorted(traces, key=lambda t: t.started_at)
         requests = [(t.question_key, i, reply) for t in traces for i, reply in enumerate(t.replies)]
         for key, index, reply in requests[1:]:

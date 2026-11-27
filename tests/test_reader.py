@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from anthropic.types import Message, MessageParam
+from compactbench.runner.reader import answer_schema
 
 from backread.search import Index
 from backread_exp.model import (
@@ -30,6 +31,7 @@ from backread_exp.reader import (
     answer_question,
     build_messages,
     read,
+    schema_key,
 )
 from backread_exp.scoring import NOT_STATED, Probe, ProbeCategory, ProbeFormat
 from backread_exp.trace import Trace, TraceWriter, read_contexts, read_traces
@@ -380,3 +382,22 @@ def test_the_trace_stores_the_context_the_reader_saw(tmp_path: Path) -> None:
 def test_the_loop_is_short() -> None:
     lines, _ = inspect.getsourcelines(read)
     assert len(lines) < 60
+
+
+def test_schema_key_names_the_schema_compactbench_sends() -> None:
+    def schema(fmt: ProbeFormat) -> str:
+        probe = Probe(
+            key="k",
+            category=ProbeCategory.FACT_RECALL,
+            format=fmt,
+            question="q",
+            options=["a", "b"] if fmt in (ProbeFormat.SINGLE, ProbeFormat.MULTI) else [],
+            answer=["a"],
+            origin_cycle=0,
+            family="numeric_precision",
+        )
+        return repr(answer_schema([("Q1", probe)]))
+
+    for a in ProbeFormat:
+        for b in ProbeFormat:
+            assert (schema_key(a) == schema_key(b)) == (schema(a) == schema(b))

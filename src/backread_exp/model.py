@@ -237,7 +237,8 @@ class AnsweringFake:
     the shape the answer schema asks for: `NOT_STATED` for a string, `[]` for a list. Usage is
     counted from characters, `FAKE_CHARS_PER_TOKEN` to a token, and with cache breakpoints it
     acts like the API's cache: the first request with a given prefix writes it, every later one
-    reads it. So its traces show whether a run's requests would have shared their cache.
+    reads it, and the prefix includes the answer schema, as the API's does. So its traces show
+    whether a run's requests would have shared their cache.
     """
 
     def __init__(self, name: str = "fake") -> None:
@@ -266,7 +267,8 @@ class AnsweringFake:
             else ""
         )
         prefix_tokens = len(prefix) // FAKE_CHARS_PER_TOKEN
-        key = hashlib.sha256(prefix.encode()).hexdigest()
+        schema = json.dumps(output_schema, sort_keys=True)  # the API caches it with the prompt
+        key = hashlib.sha256((schema + prefix).encode()).hexdigest()
         with self._lock:
             self.requests += 1
             cached = key in self._cached
