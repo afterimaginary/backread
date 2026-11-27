@@ -33,7 +33,7 @@ None of these makes a paid API call. Commands that call a model print a cost est
 
 ## The frozen plan
 
-[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, the only allowed change is a new entry in its Deviations section; `make ready` fails on any other edit, and also when the tag is missing or no longer points at the commit it was made on (a `--no-tags` clone needs `git fetch origin tag plan-frozen`). On GitHub, the tag ruleset in [`.github/rulesets/plan-frozen.json`](.github/rulesets/plan-frozen.json) blocks deleting or moving the tag; a maintainer applies it with `gh api repos/{owner}/{repo}/rulesets --method POST --input .github/rulesets/plan-frozen.json`. Record a necessary change there, with its date and reason.
+[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, the only allowed change is a new entry in its Deviations section; `make ready` fails on any other edit, and also when the tag is missing or no longer points at the commit it was made on (a `--no-tags` clone needs `git fetch origin tag plan-frozen`). Record a necessary change there, with its date and reason. On GitHub, the tag ruleset in [`.github/rulesets/plan-frozen.json`](.github/rulesets/plan-frozen.json) blocks deleting or moving the tag; a maintainer applies it with `gh api repos/{owner}/{repo}/rulesets --method POST --input .github/rulesets/plan-frozen.json`.
 
 ## Pull requests
 

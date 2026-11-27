@@ -21,7 +21,7 @@ derived from them, and that text stays under the Apache License 2.0:
   conversations, questions, expected answers and summaries
 - results/gallery.md, REPORT.md, README.md and pages under docs/: excerpts
   from those traces
+- tests/fixtures/anthropic/: model replies copied from those traces
 
 None of CompactBench's source code is copied here; it is installed as a
-dependency. The summaries, traces and excerpts are outputs of this project's
-runs over CompactBench's data, not copies of CompactBench's own files.
+dependency.
