@@ -212,6 +212,10 @@ def test_search_finds_the_conversation_so_far_only(arm: Arm) -> None:
     assert results[0]["content"] != NO_MATCHES
 
 
+def test_memory_budgets_are_the_planned_ones() -> None:
+    assert (SMALL_BUDGET, BIG_BUDGET) == (1024, 4096)
+
+
 def test_arms_without_search_build_no_index() -> None:
     for arm in ARMS:
         prompt = prompt_for(arm, CASE, CYCLE, MEMORIES)
