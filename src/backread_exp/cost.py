@@ -242,8 +242,18 @@ def plan_is_frozen(repo: Path = REPO_ROOT) -> bool:
         ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", tag],
         capture_output=True,
         check=False,
+        env=git_env(),
     )
     return result.returncode == 0
+
+
+def git_env() -> dict[str, str]:
+    """The environment without `GIT_*` variables, so `git -C <repo>` looks only at `repo`.
+
+    Git hooks export `GIT_DIR` and friends, which would otherwise point every git command at
+    the repository running the hook.
+    """
+    return {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
 
 
 REQUEST_OVERHEAD_TOKENS = 1_000
