@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Full run sized: the estimator recalibrated from the pilot's traces and a $2.40 Sonnet sample, projected core grid $37.09, so both runs keep all 48 cases, and the second model moves to effort `high` (PLAN.md, Deviations; [sizing](docs/pilot.md#sizing-the-full-run)) (#21)
 - The plugin tried in a real compacted session on Claude Code 2.1.327: after the hook's line the agent searched once and found the dropped details, with a scrubbed excerpt ([trial session](docs/trial-session.md)) (#33)
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
 - Pilot on 3 cases passes all five gates: floor 0.000, ceiling 0.956, usable 100%, caching 0 misses, cost $0.80 against $0.98 ([pilot](docs/pilot.md)) (#20)

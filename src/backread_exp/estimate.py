@@ -3,12 +3,12 @@
 Each case and cycle's first request is counted as the reader would send it, through a
 `TokenCounter`: `ApiCounter` asks the API's free token-counting endpoint and `CharCounter`
 divides characters by `CHARS_PER_TOKEN`, with no network. What can't be counted before the run,
-the reader's output and how often it searches, comes from `cost.Assumptions` until the pilot
-measures it. Then:
+the reader's output and how often it searches, comes from `cost.Assumptions`, measured from saved
+traces of the same model and effort. Then:
 
 - arms without search send one request per question;
-- the search arms send one more per search, each resending the prompt, the earlier replies and
-  the search results;
+- the search arms send one more per tool round, each resending the prompt, the earlier replies
+  and the search results, with questions split by rounds as the measured ones were;
 - `ceiling` writes its cached conversation on the first question of each case, cycle and answer
   schema and reads it on the rest, as the runner orders them.
 
@@ -29,7 +29,14 @@ from anthropic.types import MessageCountTokensToolParam, MessageParam, ToolParam
 from compactbench.runner.reader import answer_schema
 
 from backread_exp.arms import Arm, MemoryStore, prompt_for
-from backread_exp.cost import MEMORY_TOKENS, Assumptions, Estimate, Tokens, estimate
+from backread_exp.cost import (
+    MEMORY_TOKENS,
+    Assumptions,
+    Estimate,
+    Tokens,
+    assumptions_for,
+    estimate,
+)
 from backread_exp.dataset import Case
 from backread_exp.model import Effort
 from backread_exp.reader import QUESTION_ID, SEARCH_TOOL, SYSTEM, build_messages
@@ -172,6 +179,8 @@ class RunEstimate:
     """The model whose prices and tokenizer the estimate uses."""
     counter: str
     by_arm: dict[str, ArmEstimate]
+    assumptions: str = ""
+    """Where the reader's output and searches were measured (`Assumptions.source`)."""
     long_prompts: list[LongPrompt] = field(default_factory=list[LongPrompt])
     assumed_memories: int = 0
     """Case and cycle prompts counted with an assumed memory, because it wasn't produced yet."""
@@ -188,6 +197,7 @@ class RunEstimate:
         return {
             "model": self.model,
             "counter": self.counter,
+            "assumptions": self.assumptions,
             "questions": self.questions,
             "total_usd": self.total.usd,
             "total": asdict(self.total),
@@ -238,8 +248,9 @@ def estimate_run(
     counter: TokenCounter,
     assumptions: Assumptions | None = None,
 ) -> RunEstimate:
-    """Estimate answering `items` with `model`, priced at its rates."""
-    a = assumptions or Assumptions()
+    """Estimate answering `items` with `model`, priced at its rates. Output and searches come from
+    `assumptions`, by default those measured for `model` at `effort`."""
+    a = assumptions or assumptions_for(model, effort)
     groups: dict[tuple[Arm, str, int], list[GridItem]] = {}
     for item in items:
         groups.setdefault(item.group, []).append(item)
@@ -273,14 +284,15 @@ def estimate_run(
     for (arm, case_id, cycle), group, counted in zip(groups, groups.values(), counts, strict=True):
         writes = len({schema_key(question_for(cases, item).format) for item in group})
         requests = _question_requests(arm, counted.whole, counted.cached, len(group), writes, a)
-        by_arm.setdefault(arm, []).append(estimate(model, requests))
+        by_arm.setdefault(arm, []).extend(estimate(model, [r], times=n) for r, n in requests)
         questions[arm] = questions.get(arm, 0) + len(group)
-        longest = max(r.input + r.cache_write + r.cache_read for r in requests)
+        longest = max(r.input + r.cache_write + r.cache_read for r, _ in requests)
         if longest > LONG_PROMPT_TOKENS:
             long_prompts.append(LongPrompt(arm, case_id, cycle, longest))
     return RunEstimate(
         model=model,
         counter=counter.name,
+        assumptions=a.source,
         by_arm={
             arm: ArmEstimate(questions[arm], add_estimates(parts)) for arm, parts in by_arm.items()
         },
@@ -291,8 +303,10 @@ def estimate_run(
 
 def _question_requests(
     arm: Arm, whole: int, cached: int, questions: int, writes: int, a: Assumptions
-) -> list[Tokens]:
-    """Every request `questions` questions of one case and cycle are expected to send.
+) -> list[tuple[Tokens, float]]:
+    """Every request `questions` questions of one case and cycle are expected to send, each with
+    how many times it is sent. The counts may be fractional: the search arms' questions are split
+    by tool rounds in the measured shares.
 
     `whole` is the first request's prompt, `cached` the part of it under a cache marker, and
     `writes` how many answer schemas the questions use: each writes its own cached prefix.
@@ -302,12 +316,12 @@ def _question_requests(
         uncached = whole - cached
         first = Tokens(input=uncached, cache_write=cached, output=output)
         rest = Tokens(input=uncached, cache_read=cached, output=output)
-        return [first] * writes + [rest] * (questions - writes)
-    loop = [
-        Tokens(input=whole + turn * (output + a.search_result), output=output)
-        for turn in range(a.searches_in(arm) + 1)
+        return [(first, writes), (rest, questions - writes)]
+    return [
+        (Tokens(input=whole + turn * (output + a.search_result), output=output), questions * share)
+        for rounds, share in a.round_shares(arm)
+        for turn in range(rounds + 1)
     ]
-    return loop * questions
 
 
 def format_estimate(title: str, run: RunEstimate) -> str:
@@ -320,6 +334,8 @@ def format_estimate(title: str, run: RunEstimate) -> str:
         rows.append((arm, f"{a.questions:,}", *(f"{round(n):,}" for n in tokens), f"${e.usd:.2f}"))
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = [f"{title} ({run.model} prices, prompts counted by {run.counter})"]
+    if run.assumptions:
+        lines.append(f"Output and searches as measured in {run.assumptions}.")
     for row in rows:
         lines.append(
             "  ".join(

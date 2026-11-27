@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from analysis_fixtures import trace as make_trace
 from anthropic.types import MessageParam, ToolChoiceParam, ToolParam
 from grid_fixtures import CASES, Memories, entries
 from spend_fixtures import frozen_repo
@@ -557,13 +558,91 @@ def test_estimate_prints_the_core_grid_and_its_total(
     monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
     monkeypatch.setattr(cli, "read_manifest", lambda: entries() + second)
     monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path))
-    assert main(["estimate", "--counter", "chars", "--cases", "2"]) == 0
+    assert (
+        main(["estimate", "--counter", "chars", "--cases", "2", "--runs-dir", str(tmp_path)]) == 0
+    )
     said = lines(capsys)
     text = "\n".join(said)
     assert "Main run: 2 cases, high" in text
     assert "Second summary run" in text
-    assert "Second-model run: 2 cases, medium (claude-sonnet-5-5 prices" in text
+    assert "Second-model run: 2 cases, high (claude-sonnet-5-5 prices" in text
     assert said[-1].startswith("Core grid total: ")
+
+
+def core_grid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *extra: str
+) -> dict[str, dict[str, int]]:
+    """Run the core-grid estimate on the fixture cases; questions per arm in each table."""
+    second = [replace(e, set="second-model") for e in entries() if e.cycle == 1 and e.key == "q0"]
+    monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
+    monkeypatch.setattr(cli, "read_manifest", lambda: entries() + second)
+    monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path / "memories"))
+    runs = tmp_path / "runs"
+    assert main(["estimate", "--counter", "chars", "--runs-dir", str(runs), *extra]) == 0
+    tables: dict[str, dict[str, int]] = {}
+    title = ""
+    for line in lines(capsys):
+        if "prices, prompts counted by" in line:
+            title = line.split(":")[0].split(" (")[0]
+            tables[title] = {}
+        elif title and line.split() and line.split()[0] in (*ARMS, "total"):
+            tables[title][line.split()[0]] = int(line.split()[1].replace(",", ""))
+    return tables
+
+
+def saved_run(runs: Path, harness: str, case_id: str) -> None:
+    """A saved main run on Haiku with every question of `case_id` traced in every arm."""
+    run_dir = runs / "main-claude-haiku-5-5"
+    run_dir.mkdir(parents=True)
+    info = {
+        "run_id": "main-claude-haiku-5-5",
+        "model": "claude-haiku-5-5",
+        "effort": "high",
+        "question_set": "main",
+        "harness_hash": harness,
+    }
+    (run_dir / "run.json").write_text(json.dumps(info), encoding="utf-8")
+    traced = [
+        make_trace(arm, e.case_id, e.cycle, e.key, e.family, 1.0).to_json()
+        for arm in ARMS
+        for e in entries()
+        if e.case_id == case_id
+    ]
+    (run_dir / "traces.jsonl").write_text(
+        "".join(json.dumps(t) + "\n" for t in traced), encoding="utf-8"
+    )
+
+
+def test_the_core_grid_leaves_out_questions_a_saved_run_already_traced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    whole = core_grid(tmp_path, monkeypatch, capsys, "--cases", "2")
+    saved_run(tmp_path / "runs", harness_hash(), "case-a")
+    left = core_grid(tmp_path, monkeypatch, capsys, "--cases", "2")
+    per_case = whole["Main run"]["floor"] // 2
+    assert all(left["Main run"][arm] == per_case for arm in ARMS)
+    # The second summary run asks every case again, and the second-model run is its own.
+    assert left["Second summary run"] == whole["Second summary run"]
+    assert left["Second-model run"] == whole["Second-model run"]
+
+
+def test_the_core_grid_projects_a_saved_run_made_under_another_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    whole = core_grid(tmp_path, monkeypatch, capsys, "--cases", "2")
+    saved_run(tmp_path / "runs", "0" * 64, "case-a")
+    assert core_grid(tmp_path, monkeypatch, capsys, "--cases", "2") == whole
+
+
+def test_the_core_grid_sizes_the_second_model_run_on_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tables = core_grid(tmp_path, monkeypatch, capsys, "--cases", "2", "--second-cases", "1")
+    whole = core_grid(tmp_path, monkeypatch, capsys, "--cases", "2")
+    assert tables["Second-model run"]["total"] * 2 == whole["Second-model run"]["total"]
+    assert tables["Main run"] == whole["Main run"]
+    assert main(["estimate", "--model", "claude-haiku-5-5", "--second-cases", "1"]) == 1
+    assert "--second-cases is for the core grid" in lines(capsys)[-1]
 
 
 def test_estimate_without_a_model_refuses_run_options(capsys: pytest.CaptureFixture[str]) -> None:

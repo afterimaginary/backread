@@ -13,9 +13,10 @@ ignored `data/cache/fake-runs/` unless `--runs-dir` says otherwise.
 """
 
 import argparse
+import json
 import sys
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import get_args
@@ -50,6 +51,7 @@ from backread_exp.reader import Price
 from backread_exp.run import (
     GATES_FILE,
     REPO_ROOT,
+    RUN_INFO,
     RUNS_DIR,
     GridItem,
     Progress,
@@ -63,15 +65,16 @@ from backread_exp.run import (
     write_estimate,
 )
 from backread_exp.sample import QuestionSet, ordered_cases, read_manifest, select
-from backread_exp.trace import TraceWriter
+from backread_exp.trace import QuestionId, TraceWriter, read_traces
 
 MAIN_MODEL = "claude-haiku-5-5"
 SECOND_MODEL = "claude-sonnet-5-5"
 FAKE = "fake"
 FAKE_PRICED_AS = MAIN_MODEL
 
-DEFAULT_EFFORT: dict[str, Effort] = {MAIN_MODEL: "high", SECOND_MODEL: "medium", FAKE: "high"}
-"""PLAN.md's Reader table: the main run at `high`, the second model at `medium`."""
+DEFAULT_EFFORT: dict[str, Effort] = {MAIN_MODEL: "high", SECOND_MODEL: "high", FAKE: "high"}
+"""Both runs at `high`. PLAN.md's Reader table had the second model at `medium`; it moved to `high`
+after the pilot, as recorded in PLAN.md's Deviations."""
 
 SECOND_MODEL_ARMS: tuple[Arm, ...] = ("summary", "summary-big", "search", "search-nudged")
 ALL_CASES = 48
@@ -113,6 +116,17 @@ def add_parsers(commands: "argparse._SubParsersAction[argparse.ArgumentParser]")
     estimate.add_argument("--model", help="estimate one run of this model instead")
     estimate.add_argument("--arms", nargs="+", choices=ARMS, help="with --model; default all")
     estimate.add_argument("--cases", type=positive, default=ALL_CASES)
+    estimate.add_argument(
+        "--second-cases",
+        type=positive,
+        help="cases in the core grid's second-model run (default --cases)",
+    )
+    estimate.add_argument(
+        "--runs-dir",
+        type=Path,
+        default=RUNS_DIR,
+        help="saved runs whose questions the core grid doesn't project again",
+    )
     add_run_shape_arguments(estimate)
     estimate.add_argument(
         "--counter",
@@ -311,8 +325,9 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
                 counters[model] = best_counter(model, say=say)
         return counters[model]
 
-    def estimate(spec: RunSpec) -> RunEstimate:
+    def estimate(spec: RunSpec, done: Collection[QuestionId] = ()) -> RunEstimate:
         items = grid(select(manifest, spec.question_set, spec.cases), spec.arms)
+        items = [item for item in items if item.question_id not in done]
         return estimate_run(
             items,
             model=spec.model,
@@ -323,6 +338,8 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
         )
 
     if args.model is not None:
+        if args.second_cases is not None:
+            raise RunError("--second-cases is for the core grid; drop --model")
         spec = spec_for(args.model, args.arms or ARMS, args.cases, args.effort, args.question_set)
         title = f"{spec.model} at {spec.effort}, {spec.question_set} set, {spec.cases} cases"
         say(format_estimate(title, estimate(spec)))
@@ -330,20 +347,26 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
 
     # The core grid, as PLAN.md's sizing rule counts it: the main run, its second `summary`
     # run (the same requests again), the second-model run, and the memories still to make for
-    # both budgets (both runs read the same ones).
+    # both budgets (both runs read the same ones). Questions already traced in a saved run of the
+    # same model, effort, question set and harness count toward it (PLAN.md: the pilot's traces
+    # count toward the main run), so they aren't projected again.
+    second_cases = args.second_cases or args.cases
     main_spec = spec_for(MAIN_MODEL, ARMS, args.cases)
-    second_spec = spec_for(SECOND_MODEL, SECOND_MODEL_ARMS, args.cases)
-    main_run = estimate(main_spec)
-    repeat = RunEstimate(main_run.model, main_run.counter, {"summary": main_run.by_arm["summary"]})
-    second = estimate(second_spec)
+    second_spec = spec_for(SECOND_MODEL, SECOND_MODEL_ARMS, second_cases)
+    harness = harness_hash()
+    main_done = traced(main_spec, args.runs_dir, harness, say)
+    second_done = traced(second_spec, args.runs_dir, harness, say)
+    main_run = estimate(main_spec, main_done)
+    repeat = estimate(replace(main_spec, arms=("summary",)))
+    second = estimate(second_spec, second_done)
     for title, run in (
         (f"Main run: {main_spec.cases} cases, {main_spec.effort}", main_run),
-        ("Second summary run (same requests as the main run's summary)", repeat),
+        ("Second summary run (the main run's summary requests again, every case)", repeat),
         (f"Second-model run: {second_spec.cases} cases, {second_spec.effort}", second),
     ):
         say(format_estimate(title, run))
         say("")
-    ordered = ordered_cases(cases.values())[: args.cases]
+    ordered = ordered_cases(cases.values())[: max(args.cases, second_cases)]
     memory_estimates = [
         estimate_memories(
             [item for case in ordered if (item := memory_todo(case, budget, memories))], budget
@@ -354,6 +377,28 @@ def estimate_command(args: argparse.Namespace, *, say: Say = print) -> None:
         say(f"Memories at {budget:,} tokens still to make: ${projected.usd:.2f}")
     total = add_estimates([main_run.total, repeat.total, second.total, *memory_estimates])
     say(f"Core grid total: {total.requests:,.0f} requests, ${total.usd:.2f}.")
+
+
+def traced(spec: RunSpec, runs_dir: Path, harness: str, say: Say = print) -> set[QuestionId]:
+    """The questions already traced in `spec`'s saved run, `<set>-<model>` under `runs_dir`,
+    if it was made with the same model, effort, question set and harness; else none."""
+    run_dir = runs_dir / f"{spec.question_set}-{spec.model}"
+    if not (run_dir / RUN_INFO).exists():
+        return set()
+    info = json.loads((run_dir / RUN_INFO).read_text(encoding="utf-8"))
+    wanted = {
+        "model": spec.model,
+        "effort": spec.effort,
+        "question_set": spec.question_set,
+        "harness_hash": harness,
+    }
+    differ = [name for name, value in wanted.items() if info.get(name) != value]
+    if differ:
+        say(f"{run_dir.name}: made with a different {', '.join(differ)}; projecting all of it.")
+        return set()
+    done = {trace.question_id for trace in read_traces(run_dir)}
+    say(f"{run_dir.name}: {len(done):,} questions already traced, not projected again.")
+    return done
 
 
 def practice_cases() -> dict[str, Case]:

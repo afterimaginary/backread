@@ -45,7 +45,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -197,6 +197,9 @@ TOKENS_PER_CL100K_BOUND = 2.0
 """Model tokens allowed per `cl100k_base` token in `prompt_tokens_close_bound`.
 
 At least `Assumptions.tokenizer_ratio`, with room for text the model's tokenizer splits finer.
+Checked after the pilot with the token-counting endpoint: every case's `ceiling` prompt at cycles 0
+and 4 (96 prompts, the largest 104,144 tokens) came to 68% to 71% of its bound, and Sonnet 5.5
+counts them the same as Haiku 5.5. Memories run 1.6 to 1.73 reader tokens per `cl100k_base` token.
 """
 
 
@@ -811,90 +814,99 @@ MEMORY_TOKENS = {
 """The memory each arm shows, at its full budget."""
 
 
-READER_OUTPUT = {
-    "floor": 70,
-    "summary": 160,
-    "summary-big": 260,
-    "search": 250,
-    "search-nudged": 220,
-    "ceiling": 380,
-}
-"""Mean output tokens per reader request in each arm, thinking included, rounded to tens.
-Measured on `claude-haiku-5-5` at effort `high` before the pilot, on the second-model question
-set of the pilot's 3 cases: cycle 4 only, one question per family, 24 questions per arm (see
-PLAN.md, Deviations; traces in `results/calibration/reader-haiku`). Unmeasured for
-`claude-sonnet-5-5` at `medium`, whose pre-pilot estimate uses them too."""
-
-
 @dataclass(frozen=True, slots=True)
 class Assumptions:
-    """Rough sizes for estimating a run before the pilot measures it. The pilot replaces them.
-    Reader output alone was calibrated beforehand (`READER_OUTPUT`).
+    """What the estimator can't count before a run: how much the reader writes and how often it
+    searches. Each set is measured from saved traces of one model at one effort (`ASSUMPTIONS`).
 
-    Conversation and memory sizes are given in `cl100k_base` tokens, as CompactBench counts
-    them; `tokenizer_ratio` converts them to the reader's tokens.
+    Prompts are counted, not assumed (`backread_exp.estimate`), except for a memory not produced
+    yet, which `tokenizer_ratio` converts from its budget.
     """
 
-    tokenizer_ratio: float = 1.3
-    """Reader tokens per `cl100k_base` token. Haiku 5.5's tokenizer counts more than older ones."""
-    fixed_prompt: int = 400
-    """System prompt, question and answer instruction."""
-    tool_definition: int = 300
-    """The search tool's definition, plus the API's tool-use system prompt."""
-    output_per_request: dict[str, int] = field(default_factory=lambda: dict(READER_OUTPUT))
-    """Output tokens per request in each arm: `READER_OUTPUT`."""
-    search_result: int = 550
-    """One search call and its result: at most 1,600 characters of snippets, plus overhead.
-    Priced once per tool round, though a round in `search-nudged` often holds several calls;
-    rounding its rounds up (1.75 to 2) more than makes up for it in the calibration."""
-    searches: int = 1
-    """Tool rounds per question in `search`, where the reader is told only that the tool exists:
-    the requests past the first. Measured 0.67, rounded up."""
-    searches_nudged: int = 2
-    """Tool rounds per question in `search-nudged`. Measured 1.75: about four tool calls a
-    question, often several in one reply, the fourth refused at the 3-search cap."""
-    questions_per_cache_prefix: int = 9
-    """`ceiling` questions sharing one cached prefix, a case, cycle and answer schema (9.4 in the
-    main set): the first writes it, the rest read."""
+    source: str
+    """Where the numbers were measured, for the estimate's printout."""
+    output_per_request: Mapping[str, int]
+    """Mean output tokens per request in each arm, thinking included, over every request."""
+    tool_rounds: Mapping[str, Mapping[int, int]]
+    """For each search arm, how many questions took each number of tool rounds (the requests
+    after the first). A round may hold several calls, and the call refused at the 3-search limit
+    still takes a round. An arm without an entry never searches."""
+    search_result: int
+    """Tokens each tool round adds to the next request beyond the reply before it: the tool calls'
+    results and their framing."""
+    tokenizer_ratio: float = 1.65
+    """Reader tokens per `cl100k_base` token of a memory. Measured on the pilot's memories:
+    1.65 at the 1,024-token budget and 1.63 at 4,096, which run within 3% of their budget."""
 
-    def searches_in(self, arm: str) -> int:
-        return {"search": self.searches, "search-nudged": self.searches_nudged}.get(arm, 0)
+    def round_shares(self, arm: str) -> list[tuple[int, float]]:
+        """Each number of tool rounds a question in `arm` may take, with its share of questions."""
+        counts = self.tool_rounds.get(arm)
+        if not counts:
+            return [(0, 1.0)]
+        total = sum(counts.values())
+        return [(rounds, n / total) for rounds, n in sorted(counts.items())]
 
 
-def assumed_question(
-    arm: str, *, conversation_tokens: int, assumptions: Assumptions | None = None
-) -> list[Tokens]:
-    """The requests one question is assumed to take in `arm`, with their tokens.
+PILOT = Assumptions(
+    source="the pilot (claude-haiku-5-5, high, 111 questions per arm)",
+    output_per_request={
+        "floor": 70,
+        "summary": 174,
+        "summary-big": 215,
+        "search": 241,
+        "search-nudged": 202,
+        "ceiling": 407,
+    },
+    tool_rounds={
+        "search": {0: 55, 1: 45, 2: 10, 3: 1},
+        "search-nudged": {1: 46, 2: 62, 3: 2, 4: 1},
+    },
+    search_result=507,
+)
+"""`claude-haiku-5-5` at `high`, from the pilot's traces (`results/runs/main-claude-haiku-5-5`)."""
 
-    `conversation_tokens` is the conversation so far in `cl100k_base` tokens; only `ceiling`
-    shows it.
-    """
-    if arm not in ARMS:
-        raise ValueError(f"unknown arm {arm!r}; arms are {', '.join(ARMS)}")
-    a = assumptions or Assumptions()
-    ratio = a.tokenizer_ratio
-    output = a.output_per_request[arm]
-    if arm == "ceiling":
-        conversation = conversation_tokens * ratio
-        share = 1 / a.questions_per_cache_prefix
-        return [
-            Tokens(
-                input=a.fixed_prompt,
-                cache_write=conversation * share,
-                cache_read=conversation * (1 - share),
-                output=output,
-            )
-        ]
-    base = a.fixed_prompt + MEMORY_TOKENS.get(arm, 0) * ratio
-    searches = a.searches_in(arm)
-    if searches == 0:
-        return [Tokens(input=base, output=output)]
-    # Each request in the tool loop resends the prompt, plus every earlier reply and search result.
-    first = base + a.tool_definition
-    return [
-        Tokens(input=first + turn * (output + a.search_result), output=output)
-        for turn in range(searches + 1)
-    ]
+SONNET_HIGH = replace(
+    PILOT,
+    source="a sample (claude-sonnet-5-5, high, 24 questions per arm)",
+    output_per_request={
+        **PILOT.output_per_request,
+        "summary": 37,
+        "summary-big": 140,
+        "search": 120,
+        "search-nudged": 114,
+    },
+    tool_rounds={"search": {0: 6, 1: 10, 2: 8}, "search-nudged": {1: 12, 2: 11, 3: 1}},
+    search_result=435,
+)
+"""`claude-sonnet-5-5` at `high` on its four arms, from a paid sample: the second-model question
+set on the pilot's 3 cases (`results/calibration/reader-sonnet-high`). `floor` and `ceiling`, which
+it never runs, keep the pilot's numbers."""
+
+SONNET_MEDIUM = replace(
+    SONNET_HIGH,
+    source="a sample (claude-sonnet-5-5, medium, 24 questions per arm)",
+    output_per_request={
+        **PILOT.output_per_request,
+        "summary": 14,
+        "summary-big": 41,
+        "search": 75,
+        "search-nudged": 74,
+    },
+    tool_rounds={"search": {0: 7, 1: 13, 2: 3, 3: 1}, "search-nudged": {0: 5, 1: 13, 2: 4, 3: 2}},
+    search_result=324,
+)
+"""As `SONNET_HIGH`, at `medium` (`results/calibration/reader-sonnet-medium`)."""
+
+ASSUMPTIONS: dict[tuple[str, Effort], Assumptions] = {
+    ("claude-haiku-5-5", "high"): PILOT,
+    ("claude-sonnet-5-5", "high"): SONNET_HIGH,
+    ("claude-sonnet-5-5", "medium"): SONNET_MEDIUM,
+}
+
+
+def assumptions_for(model: str, effort: Effort) -> Assumptions:
+    """The measured assumptions for `model` at `effort`, or the pilot's if none were measured."""
+    return ASSUMPTIONS.get((model, effort), PILOT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -910,12 +922,8 @@ class Estimate:
 
 
 def estimate(model: str, requests: Sequence[AnyUsage], *, times: float = 1) -> Estimate:
-    """Price `requests`, repeated `times` over.
-
-    Before the pilot: `estimate(model, assumed_question(arm, ...), times=questions)`. After it:
-    the pilot's measured usages for an arm, with `times` scaling the pilot's questions up to the
-    run's. Each request is priced on its own, so a long prompt pays its higher tier.
-    """
+    """Price `requests`, repeated `times` over. Each request is priced on its own, so a long
+    prompt pays its higher tier."""
     return Estimate(
         requests=len(requests) * times,
         input=sum(r.input for r in requests) * times,

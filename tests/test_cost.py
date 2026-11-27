@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -30,10 +30,13 @@ from compactbench.tokens import count_tokens
 from backread_exp import cost
 from backread_exp.cost import (
     ARMS,
+    ASSUMPTIONS,
+    PILOT,
     PLAN_FROZEN_AT,
     PROJECT_CAP_USD,
     REQUEST_OVERHEAD_TOKENS,
-    Assumptions,
+    SONNET_HIGH,
+    SONNET_MEDIUM,
     BoundExceededError,
     CallsInFlightError,
     GuardedModel,
@@ -50,7 +53,7 @@ from backread_exp.cost import (
     Tokens,
     UnpricedModelError,
     add_max_usd_argument,
-    assumed_question,
+    assumptions_for,
     cost_usd,
     estimate,
     plan_is_frozen,
@@ -658,7 +661,7 @@ def test_the_close_prompt_bound_is_twice_the_cl100k_count_plus_overhead() -> Non
     # English runs over four bytes per cl100k token, so the bound is well under the byte count.
     assert prompt_tokens_close_bound(text) - REQUEST_OVERHEAD_TOKENS < len(text.encode()) / 2
     # It allows more than the estimator assumes the model's tokenizer needs.
-    assert Assumptions().tokenizer_ratio < cost.TOKENS_PER_CL100K_BOUND
+    assert PILOT.tokenizer_ratio < cost.TOKENS_PER_CL100K_BOUND
 
 
 def test_the_close_prompt_bound_never_exceeds_the_byte_count() -> None:
@@ -1141,41 +1144,24 @@ def test_memory_production_goes_through_the_guard(frozen_repo: Path, ledger: Led
 # The estimator.
 
 
-def test_every_arm_has_assumptions() -> None:
-    for arm in ARMS:
-        requests = assumed_question(arm, conversation_tokens=40_000)
-        assert requests
-        assert all(r.output > 0 for r in requests)
-    with pytest.raises(ValueError, match="unknown arm"):
-        assumed_question("bigger", conversation_tokens=40_000)
+def test_every_arm_has_measured_output_for_every_model() -> None:
+    for assumptions in ASSUMPTIONS.values():
+        assert set(assumptions.output_per_request) == set(ARMS)
+        assert all(n > 0 for n in assumptions.output_per_request.values())
+        assert set(assumptions.tool_rounds) == {"search", "search-nudged"}
 
 
-def test_arms_cost_in_the_expected_order() -> None:
-    def per_question(arm: str) -> float:
-        return estimate(HAIKU, assumed_question(arm, conversation_tokens=40_000)).usd
-
-    assert (
-        per_question("floor")
-        < per_question("summary")
-        < per_question("summary-big")
-        < per_question("ceiling")
-    )
-    assert per_question("summary") < per_question("search") < per_question("search-nudged")
+def test_round_shares_split_questions_by_tool_rounds() -> None:
+    a = replace(PILOT, tool_rounds={"search": {0: 1, 2: 3}})
+    assert a.round_shares("search") == [(0, 0.25), (2, 0.75)]
+    assert a.round_shares("summary") == [(0, 1.0)]
 
 
-def test_search_requests_grow_with_each_search() -> None:
-    requests = assumed_question("search-nudged", conversation_tokens=40_000)
-    assert len(requests) == 3
-    assert requests[0].input < requests[1].input < requests[2].input
-    assert len(assumed_question("search", conversation_tokens=40_000)) == 2
-
-
-def test_ceiling_reads_its_conversation_from_the_cache() -> None:
-    (request,) = assumed_question(
-        "ceiling", conversation_tokens=50_000, assumptions=Assumptions(tokenizer_ratio=1.0)
-    )
-    assert request.cache_write + request.cache_read == pytest.approx(50_000)
-    assert request.cache_read > 5 * request.cache_write
+def test_assumptions_are_per_model_and_effort_with_the_pilots_as_fallback() -> None:
+    assert assumptions_for("claude-haiku-5-5", "high") is PILOT
+    assert assumptions_for("claude-sonnet-5-5", "high") is SONNET_HIGH
+    assert assumptions_for("claude-sonnet-5-5", "medium") is SONNET_MEDIUM
+    assert assumptions_for("claude-haiku-5-5", "low") is PILOT
 
 
 def test_estimate_multiplies_tokens_by_calls() -> None:

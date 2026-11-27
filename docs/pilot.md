@@ -1,6 +1,6 @@
 # Pilot
 
-The pilot ran all six arms on the main question set for the first 3 cases in case order (111 questions per arm), on `claude-haiku-5-5` at effort `high`. It passes all five gates. The full run may start on the harness it ran with (`1398cda76bb2…`, recorded in [`results/pilot-gates.json`](../results/pilot-gates.json)).
+The pilot ran all six arms on the main question set for the first 3 cases in case order (111 questions per arm), on `claude-haiku-5-5` at effort `high`. It passes all five gates. The full run may start on the harness it ran with (`1398cda76bb2…`, recorded in [`results/pilot-gates.json`](../results/pilot-gates.json)). After the pilot, the full run was sized at 48 cases for both runs, projected at $37.09 ([sizing](#sizing-the-full-run)).
 
 | | |
 | --- | --- |
@@ -84,7 +84,73 @@ The first pilot (`results/runs/pilot-1-69c269f`, with its own [`pilot-gates.json
 
 `summary` in the first pilot scored 0.682 at cycle 0 and 0.315 at cycle 4.
 
+## Sizing the full run
+
+After the pilot the estimator was recalibrated from its traces, a paid sample measured Sonnet, and the sizing rule was applied. Both runs keep all 48 cases, and the second model moves to effort `high`. Both are recorded in PLAN.md's Deviations.
+
+### What the estimator assumes now
+
+Prompts are counted with the free token-counting endpoint, as before. What can't be counted is now measured per model and effort (`backread_exp.cost.ASSUMPTIONS`), and tests check each number against the traces it came from.
+
+| | before the pilot | from the pilot |
+| --- | --- | --- |
+| Output per request: floor, summary, summary-big, search, search-nudged, ceiling | 70, 160, 260, 250, 220, 380 | 70, 174, 215, 241, 202, 407 |
+| Tool rounds per question in `search` | always 1 | 0 to 3, as measured: 55, 45, 10 and 1 of 111 questions (0.61 on average) |
+| Tool rounds per question in `search-nudged` | always 2 | 1 to 4, as measured: 46, 62, 2 and 1 of 111 (1.62 on average) |
+| Tokens a tool round adds to the next request, beyond the reply | 550 | 507 |
+| Reader tokens per `cl100k_base` token of a memory not made yet | 1.3 | 1.65 |
+
+Given the pilot's real prompts, the recalibrated estimate reproduces what each arm cost:
+
+| arm | estimate | measured | ratio |
+| --- | ---: | ---: | ---: |
+| floor | $0.010 | $0.010 | 1.01 |
+| summary | $0.034 | $0.034 | 1.00 |
+| summary-big | $0.090 | $0.090 | 1.00 |
+| search | $0.075 | $0.075 | 1.00 |
+| search-nudged | $0.125 | $0.126 | 1.01 |
+| ceiling | $0.599 | $0.470 | 0.79 |
+| total | $0.931 | $0.804 | 0.86 |
+
+`ceiling` is the exception because the pilot started with [a warm cache](#ceiling-started-with-a-warm-cache). With those seven prefixes written, it would have cost about $0.575 (0.96x). The estimate was fitted to these traces, so this checks the arithmetic, not how well it predicts new cases.
+
+### Sonnet sample
+
+The plan projects the second model from Haiku's tokens priced at Sonnet's rates, and Sonnet's own output had never been measured. So a paid sample ran Sonnet on its four arms, on the second-model question set of the pilot's 3 cases (24 questions per arm), at both efforts: $1.10 at `medium` and $1.31 at `high`, $2.40 together, against an estimate of $1.62 each made with Haiku's output. Its traces are in `results/calibration/reader-sonnet-medium` and `results/calibration/reader-sonnet-high`. They are not part of any run.
+
+| arm | medium: $ / q | output / request | requests / q | high: $ / q | output / request | requests / q | Haiku pilot: output / request | requests / q |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| summary | $0.0045 | 14 | 1.00 | $0.0047 | 37 | 1.00 | 174 | 1.00 |
+| summary-big | $0.0147 | 41 | 1.00 | $0.0157 | 140 | 1.00 | 215 | 1.00 |
+| search | $0.0123 | 75 | 1.92 | $0.0151 | 120 | 2.08 | 241 | 1.61 |
+| search-nudged | $0.0141 | 74 | 2.12 | $0.0188 | 114 | 2.54 | 202 | 2.62 |
+
+Sonnet writes far less than Haiku, thinking included, and searches more often under the neutral prompt. Input dominates its cost, so the effort setting moves the total by under a fifth. Sonnet's token counts match Haiku's on the same prompts.
+
+**Effort: `high`.** At 48 cases the second-model run projects $21.30 at `high` against $18.02 at `medium`. At `medium` Sonnet barely thinks, and at `high` both runs use the same effort, so the comparison between them varies only the model. The decision uses cost and output only, not the sample's scores.
+
+### Projected core grid
+
+From `make estimate` with the token-counting endpoint, at 48 cases for both runs:
+
+| part | questions | projected |
+| --- | ---: | ---: |
+| Main run, the questions the pilot didn't ask (the pilot's 666 count toward it) | 10,146 | $12.54 |
+| Second `summary` run, every case | 1,802 | $0.56 |
+| Second-model run, `high` | 1,536 | $21.30 |
+| Memories still to make, both budgets, 45 cases | | $2.68 |
+| **Core grid** | | **$37.09** |
+
+That is under the $60 threshold, so the sizing rule shrinks nothing. `ceiling` is $7.40 of the main run: 22 of the 90 case and cycle prompts still to run are over Haiku's 100,000-token tier, and the estimate counts and prices each one exactly. At `medium` the core grid would be $33.81. Following the plan's rule for the second-model projection (Haiku's tokens at Sonnet's rates) gives $22.44 instead of $21.30, which changes nothing.
+
+How sure these numbers are:
+
+- **Main run.** The output and search figures come from 111 questions per arm on 3 cases, and the prompts are counted exactly, so the main error is how far the other 45 cases' answers differ from the pilot's. The 1.5x run cap covers that easily.
+- **Second-model run.** It rests on 24 questions per arm, so it is less certain. #24 runs 2 cases first, expected to cost about $0.89, and continues only within 1.5x of the estimate.
+- **The run cap's prompt bound.** The run cap prices each prompt at twice its `cl100k_base` count (#60). A free token-counting check of every case's `ceiling` prompt at cycles 0 and 4 (96 prompts, up to 104,144 tokens) found real prompts at 68% to 71% of that bound. Memories run 1.6 to 1.73 reader tokens per `cl100k_base` token. The guard checks every request against the bound and stops the run if one exceeds it. None did in the pilot or the Sonnet samples.
+
 ## Before the full run
 
 - **Run id spend.** The ledger holds $1.709 under `main-claude-haiku-5-5`, and $0.905 of that is the superseded first pilot's. The run cap counts all of it. A full run that resumes this run id with `--max-usd` set to 1.5x its estimate will stop early unless the cap includes that $0.905.
 - **The first pilot's traces share the run id.** The traces in `results/runs/pilot-1-69c269f` still carry `run_id: main-claude-haiku-5-5`. Reports find runs by directory name (`main-*`), so they leave it out. Loading both directories as one run fails with duplicate traces.
+- **Caps for the full runs.** `run` prints the whole run's estimate and then what is still to run. Set `--max-usd` from the still-to-run figure. For the main run that is 1.5 × $12.54 = $18.81, plus whatever the cap already counts under `main-claude-haiku-5-5` when it starts: $1.709 today, or $0.805 once the fix for #81 merges and the superseded pilot's spend stops counting. For the second-model run it is 1.5 × $21.30 = $31.95.
