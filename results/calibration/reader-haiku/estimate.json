@@ -1,0 +1,91 @@
+{
+  "model": "claude-haiku-5-5",
+  "counter": "token-counting endpoint",
+  "questions": 144,
+  "total_usd": 0.40236535500000004,
+  "total": {
+    "requests": 216,
+    "input": 703640,
+    "cache_write": 299997,
+    "cache_read": 2099979,
+    "output": 172800,
+    "usd": 0.40236535500000004
+  },
+  "by_arm": {
+    "floor": {
+      "questions": 24,
+      "requests": 24,
+      "input": 13744,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 19200,
+      "usd": 0.010974399999999999
+    },
+    "summary": {
+      "questions": 24,
+      "requests": 24,
+      "input": 53384,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 19200,
+      "usd": 0.0149384
+    },
+    "summary-big": {
+      "questions": 24,
+      "requests": 24,
+      "input": 172416,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 19200,
+      "usd": 0.0268416
+    },
+    "search": {
+      "questions": 24,
+      "requests": 48,
+      "input": 159664,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 38400,
+      "usd": 0.0351664
+    },
+    "search-nudged": {
+      "questions": 24,
+      "requests": 72,
+      "input": 290688,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 57600,
+      "usd": 0.0578688
+    },
+    "ceiling": {
+      "questions": 24,
+      "requests": 24,
+      "input": 13744,
+      "cache_write": 299997,
+      "cache_read": 2099979,
+      "output": 19200,
+      "usd": 0.256575755
+    }
+  },
+  "long_prompts": [
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-27718baeca50600b",
+      "cycle": 4,
+      "tokens": 98133
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-600e64339fa1c0b3",
+      "cycle": 4,
+      "tokens": 103438
+    },
+    {
+      "arm": "ceiling",
+      "case_id": "mixed-elite-c4-24abb600bfb308a0",
+      "cycle": 4,
+      "tokens": 100144
+    }
+  ],
+  "assumed_memories": 0
+}

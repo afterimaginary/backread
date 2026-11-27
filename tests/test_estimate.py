@@ -76,8 +76,8 @@ def test_an_arm_without_search_sends_one_request_per_question() -> None:
     questions = GROUPS * QUESTIONS_PER_CYCLE
     assert summary.estimate.requests == questions
     assert summary.estimate.input == 1_000 * questions
-    assert summary.estimate.output == a.output_per_request * questions
-    one = Tokens(input=1_000, output=a.output_per_request)
+    assert summary.estimate.output == a.output_per_request["summary"] * questions
+    one = Tokens(input=1_000, output=a.output_per_request["summary"])
     assert summary.estimate.usd == pytest.approx(cost_usd(MODEL, one) * questions)
 
 
@@ -88,7 +88,8 @@ def test_search_arms_resend_the_prompt_once_per_search() -> None:
     assert estimate.by_arm["search"].estimate.requests == questions * (a.searches + 1)
     nudged = estimate.by_arm["search-nudged"].estimate
     assert nudged.requests == questions * (a.searches_nudged + 1)
-    per_question = sum(1_100 + turn * (a.output_per_request + a.search_result) for turn in range(3))
+    output = a.output_per_request["search-nudged"]
+    per_question = sum(1_100 + turn * (output + a.search_result) for turn in range(3))
     assert nudged.input == per_question * questions
 
 

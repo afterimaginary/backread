@@ -294,7 +294,7 @@ def _question_requests(
 
     `whole` is the first request's prompt, `cached` the part of it under a cache marker.
     """
-    output = a.output_per_request
+    output = a.output_per_request[arm]
     if cached:  # the first question writes the cache, the rest read it
         uncached = whole - cached
         first = Tokens(input=uncached, cache_write=cached, output=output)
