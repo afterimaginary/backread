@@ -1,0 +1,499 @@
+"""The grid runner against the fake model: order, concurrency, caching, resume and its refusals."""
+
+import json
+import subprocess
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anthropic.types import MessageParam, ToolChoiceParam, ToolParam
+from grid_fixtures import CASES, Memories, entries
+
+import backread_exp.grid as cli
+from backread_exp.arms import ARMS, Arm, MemoryFiles
+from backread_exp.cli import main
+from backread_exp.estimate import CharCounter
+from backread_exp.gates import harness_hash
+from backread_exp.model import AnsweringFake, Effort, Reply, Usage
+from backread_exp.reader import SEARCH_TOOL
+from backread_exp.run import (
+    PILOT_CASES,
+    GridItem,
+    RunError,
+    RunInfo,
+    check_size,
+    execute,
+    grid,
+    open_run,
+    write_estimate,
+)
+from backread_exp.trace import Trace, TraceWriter, read_traces
+
+
+def flat_price(model: str, usage: Usage) -> float:
+    return (usage.input + usage.cache_write + usage.cache_read + usage.output) / 1_000_000
+
+
+def run(
+    items: Sequence[GridItem], run_dir: Path, model: Any = None, concurrency: int = 4
+) -> list[Trace]:
+    with TraceWriter(run_dir) as writer:
+        return execute(
+            items,
+            run_id="run-test",
+            model=model or AnsweringFake(),
+            effort="high",
+            cases=CASES,
+            memories=Memories(),
+            writer=writer,
+            price=flat_price,
+            concurrency=concurrency,
+        )
+
+
+ITEMS = grid(entries(), ARMS)
+
+
+# The grid.
+
+
+def test_grid_is_every_question_in_every_arm_by_case_cycle_and_arm() -> None:
+    assert len(ITEMS) == len(entries()) * len(ARMS)
+    assert len(set(ITEMS)) == len(ITEMS)
+    first_block = ITEMS[: 3 * len(ARMS)]
+    assert {(i.case_id, i.cycle) for i in first_block} == {("case-a", 0)}
+    assert [i.arm for i in first_block[::3]] == list(ARMS)
+    assert [i.key for i in first_block[:3]] == ["q0", "q1", "q2"]
+
+
+def test_grid_keeps_only_the_arms_asked_for() -> None:
+    items = grid(entries(), ["ceiling", "floor"])
+    assert {i.arm for i in items} == {"floor", "ceiling"}
+    assert items[0].arm == "floor"  # ARMS order, not the order asked
+
+
+def test_grid_refuses_an_unknown_arm() -> None:
+    with pytest.raises(RunError, match="unknown arms"):
+        grid(entries(), ["summary", "bogus"])  # pyright: ignore[reportArgumentType]
+
+
+# Running.
+
+
+def test_every_question_gets_one_trace(tmp_path: Path) -> None:
+    traces = run(ITEMS, tmp_path)
+    saved = list(read_traces(tmp_path))
+    assert len(traces) == len(saved) == len(ITEMS)
+    assert {t.question_id for t in saved} == {i.question_id for i in ITEMS}
+    assert all(t.result.answered or t.result.format == "single" for t in saved)
+
+
+def test_search_arms_search_and_the_rest_do_not(tmp_path: Path) -> None:
+    for trace in run(ITEMS, tmp_path):
+        searched = bool(trace.tool_calls)
+        assert searched == (trace.arm in ("search", "search-nudged"))
+
+
+def test_ceiling_writes_the_cache_once_per_case_and_cycle(tmp_path: Path) -> None:
+    ceiling = [t for t in run(ITEMS, tmp_path, concurrency=8) if t.arm == "ceiling"]
+    groups = {(t.case_id, t.cycle) for t in ceiling}
+    writes = [t for t in ceiling if t.usage.cache_write]
+    assert len(writes) == len(groups)
+    assert all(t.usage.cache_read for t in ceiling if not t.usage.cache_write)
+
+
+class Timeline:
+    """Wraps the fake, slows every request and records when each starts and ends."""
+
+    def __init__(self, delay: float = 0.02) -> None:
+        self.inner = AnsweringFake()
+        self.name = self.inner.name
+        self.delay = delay
+        self.events: list[tuple[str, str, str]] = []
+        self.in_flight = 0
+        self.most_in_flight = 0
+        self._lock = threading.Lock()
+
+    def complete(
+        self,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        effort: Effort,
+        cache_breakpoints: Sequence[int] = (),
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
+    ) -> Reply:
+        context, question = (json.dumps(m["content"], default=str) for m in messages[:2])
+        with self._lock:
+            self.events.append(("start", context, question))
+            self.in_flight += 1
+            self.most_in_flight = max(self.most_in_flight, self.in_flight)
+        time.sleep(self.delay)
+        reply = self.inner.complete(
+            system,
+            messages,
+            tools,
+            effort,
+            cache_breakpoints,
+            tool_choice=tool_choice,
+            output_schema=output_schema,
+        )
+        with self._lock:
+            self.events.append(("end", context, question))
+            self.in_flight -= 1
+        return reply
+
+
+def test_ceiling_starts_the_rest_only_after_the_first_question_finishes(tmp_path: Path) -> None:
+    items = grid(entries(), ["ceiling", "summary"])
+    model = Timeline()
+    run(items, tmp_path, model=model, concurrency=6)
+    ceiling = [(kind, c, q) for kind, c, q in model.events if "Staging port is" in c]
+    for context in {c for _, c, _ in ceiling}:
+        events = [(kind, q) for kind, c, q in ceiling if c == context]
+        first_question = events[0][1]
+        first_end = events.index(("end", first_question))
+        assert all(kind == "end" or q == first_question for kind, q in events[: first_end + 1])
+        assert len(events) == 2 * 3
+
+
+def test_concurrency_is_bounded(tmp_path: Path) -> None:
+    model = Timeline()
+    run(grid(entries(), ["floor", "summary"]), tmp_path, model=model, concurrency=3)
+    assert model.most_in_flight == 3
+
+
+class FailsAfter:
+    """The fake, raising on every request after the first `n`."""
+
+    def __init__(self, n: int) -> None:
+        self.inner = AnsweringFake()
+        self.name = self.inner.name
+        self.left = n
+        self._lock = threading.Lock()
+
+    def complete(self, *args: Any, **kwargs: Any) -> Reply:
+        with self._lock:
+            self.left -= 1
+            if self.left < 0:
+                raise ConnectionError("the network went away")
+        return self.inner.complete(*args, **kwargs)
+
+
+def test_an_error_stops_the_run_and_is_raised(tmp_path: Path) -> None:
+    items = grid(entries(), ["floor"])
+    with pytest.raises(ConnectionError):
+        run(items, tmp_path, model=FailsAfter(3), concurrency=2)
+    assert 0 < len(list(read_traces(tmp_path))) < len(items)
+
+
+def test_an_interrupted_run_resumes_with_no_duplicate_traces(tmp_path: Path) -> None:
+    with pytest.raises(ConnectionError):
+        run(ITEMS, tmp_path, model=FailsAfter(20))
+    before = {t.question_id for t in read_traces(tmp_path)}
+    assert 0 < len(before) < len(ITEMS)
+
+    model = AnsweringFake()
+    resumed = run(ITEMS, tmp_path, model=model)
+    assert {t.question_id for t in resumed}.isdisjoint(before)
+
+    saved = [t.question_id for t in read_traces(tmp_path)]
+    assert len(saved) == len(set(saved)) == len(ITEMS)
+    assert run(ITEMS, tmp_path) == []  # a finished run has nothing left
+
+
+def test_a_resumed_ceiling_group_writes_the_cache_again(tmp_path: Path) -> None:
+    items = grid(entries(), ["ceiling"])
+    with pytest.raises(ConnectionError):
+        run(items, tmp_path, model=FailsAfter(1), concurrency=1)
+    resumed = run(items, tmp_path)
+    groups = {(t.case_id, t.cycle) for t in resumed}
+    assert len([t for t in resumed if t.usage.cache_write]) == len(groups)
+
+
+# The run directory.
+
+
+def info(**changes: Any) -> RunInfo:
+    fields: dict[str, Any] = {
+        "run_id": "run-test",
+        "model": "fake",
+        "effort": "high",
+        "question_set": "main",
+        "harness_hash": "abc",
+        "commit": "123",
+        "created_at": "2026-11-26T00:00:00+00:00",
+    }
+    return RunInfo(**{**fields, **changes})
+
+
+def test_a_new_run_saves_its_info(tmp_path: Path) -> None:
+    with open_run(tmp_path, info()) as saved:
+        assert saved == info()
+    assert json.loads((tmp_path / "run.json").read_text())["harness_hash"] == "abc"
+
+
+def test_a_resume_keeps_the_first_info_and_ignores_commit_and_time(tmp_path: Path) -> None:
+    with open_run(tmp_path, info()):
+        pass
+    with open_run(tmp_path, info(commit="456", created_at="later")) as saved:
+        assert saved == info()
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"model": "claude-haiku-5-5"},
+        {"effort": "low"},
+        {"question_set": "second-model"},
+        {"harness_hash": "def"},
+    ],
+)
+def test_a_resume_refuses_a_different_run(tmp_path: Path, change: dict[str, Any]) -> None:
+    with open_run(tmp_path, info()):
+        pass
+    with pytest.raises(RunError, match="different run"), open_run(tmp_path, info(**change)):
+        pass
+
+
+def test_two_runners_cannot_hold_one_run(tmp_path: Path) -> None:
+    with (
+        open_run(tmp_path, info()),
+        pytest.raises(RunError, match="another runner"),
+        open_run(tmp_path, info()),
+    ):
+        pass
+    with open_run(tmp_path, info()):  # released
+        pass
+
+
+def test_each_start_rewrites_the_estimate(tmp_path: Path) -> None:
+    write_estimate(tmp_path, {"total_usd": 1.5})
+    write_estimate(tmp_path, {"total_usd": 0.2})
+    assert json.loads((tmp_path / "estimate.json").read_text())["total_usd"] == 0.2
+
+
+def test_a_broken_run_info_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "run.json").write_text('{"run_id": "x"}')
+    with pytest.raises(RunError, match="not a run's info"), open_run(tmp_path, info()):
+        pass
+
+
+# The pilot gates.
+
+
+def write_gates(path: Path, *, passed: bool, harness: str) -> Path:
+    path.write_text(json.dumps({"pass": passed, "harness_hash": harness}))
+    return path
+
+
+def test_up_to_three_cases_need_no_gates(tmp_path: Path) -> None:
+    check_size(PILOT_CASES, tmp_path / "missing.json", "abc")
+
+
+def test_more_than_three_cases_need_a_gates_file(tmp_path: Path) -> None:
+    with pytest.raises(RunError, match="passing pilot"):
+        check_size(PILOT_CASES + 1, tmp_path / "missing.json", "abc")
+
+
+def test_more_than_three_cases_need_the_gates_to_pass(tmp_path: Path) -> None:
+    gates = write_gates(tmp_path / "gates.json", passed=False, harness="abc")
+    with pytest.raises(RunError, match="passing pilot"):
+        check_size(PILOT_CASES + 1, gates, "abc")
+
+
+def test_more_than_three_cases_need_a_pass_for_the_current_harness(tmp_path: Path) -> None:
+    gates = write_gates(tmp_path / "gates.json", passed=True, harness="old")
+    with pytest.raises(RunError, match="passing pilot"):
+        check_size(PILOT_CASES + 1, gates, "new")
+    check_size(48, write_gates(tmp_path / "gates.json", passed=True, harness="new"), "new")
+
+
+# The command.
+
+
+def lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Everything the command printed since the last call, out and err."""
+    out, err = capsys.readouterr()
+    return (out + err).splitlines()
+
+
+def run_args(tmp_path: Path, *extra: str) -> list[str]:
+    return ["run", "--arms", "floor", "--model", "fake", "--runs-dir", str(tmp_path), *extra]
+
+
+def test_the_command_refuses_to_start_without_max_usd(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        main(run_args(tmp_path, "--cases", "1"))
+    assert exit_info.value.code == 2
+    assert "--max-usd" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_command_refuses_more_than_three_cases_before_loading_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def no_loading() -> None:
+        raise AssertionError("loaded the cases before checking the gates")
+
+    monkeypatch.setattr(cli, "practice_cases", no_loading)
+    gates = write_gates(tmp_path / "gates.json", passed=True, harness="an older harness")
+    code = main(run_args(tmp_path, "--cases", "4", "--max-usd", "1", "--gates", str(gates)))
+    said = lines(capsys)
+    assert code == 1
+    assert "passing pilot" in said[0]
+    assert harness_hash()[:12] in said[0]
+    assert not (tmp_path / "main-fake").exists()
+
+
+def synthetic_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
+    monkeypatch.setattr(cli, "read_manifest", entries)
+
+
+def test_the_command_runs_and_resumes_against_the_fake(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    synthetic_data(monkeypatch)
+    args = run_args(tmp_path, "--cases", "2", "--max-usd", "1")
+    args[2:3] = ["floor", "search", "ceiling"]
+    assert main(args) == 0
+    said = lines(capsys)
+    run_dir = tmp_path / "main-fake"
+    traces = list(read_traces(run_dir))
+    assert len(traces) == len(entries()) * 3
+    estimate = json.loads((run_dir / "estimate.json").read_text())
+    assert estimate["questions"] == len(traces)
+    assert set(estimate["by_arm"]) == {"floor", "search", "ceiling"}
+    assert json.loads((run_dir / "run.json").read_text())["harness_hash"] == harness_hash()
+    first_answer = next(n for n, line in enumerate(said) if "answered" in line)
+    assert any(line.startswith("Estimate") for line in said[:first_answer])
+
+    lines(capsys)
+    assert main(args) == 0
+    said = lines(capsys)
+    assert said == [f"Run main-fake in {run_dir}: {len(traces)} of {len(traces)} questions done."]
+    assert len(list(read_traces(run_dir))) == len(traces)
+
+
+def test_a_wider_resume_estimates_the_whole_run_and_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    synthetic_data(monkeypatch)
+    assert main(run_args(tmp_path, "--cases", "1", "--max-usd", "1")) == 0
+    lines(capsys)
+    assert main(run_args(tmp_path, "--cases", "2", "--max-usd", "1")) == 0
+    said = lines(capsys)
+    estimate = json.loads((tmp_path / "main-fake" / "estimate.json").read_text())
+    assert estimate["questions"] == len(entries())
+    assert any(line.startswith(f"Still to run: {len(entries()) // 2} questions") for line in said)
+
+
+def test_fake_runs_go_to_an_ignored_directory_by_default() -> None:
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", str(cli.FAKE_RUNS_DIR / "main-fake" / "traces.jsonl")],
+        cwd=cli.REPO_ROOT,
+        check=False,
+    )
+    assert ignored.returncode == 0
+
+
+def test_a_paid_run_refuses_to_start_without_its_memories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    synthetic_data(monkeypatch)
+
+    def chars(model: str, say: object) -> CharCounter:
+        return CharCounter()
+
+    monkeypatch.setattr(cli, "best_counter", chars)
+    monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path / "no-memories"))
+
+    def no_guard(*args: object, **kwargs: object) -> None:
+        raise AssertionError("opened a spend guard")
+
+    monkeypatch.setattr(cli, "SpendGuard", no_guard)
+    args = run_args(tmp_path, "--cases", "1", "--max-usd", "1")
+    args[2:5] = ["summary", "--model", "claude-haiku-5-5"]
+    assert main(args) == 1
+    said = lines(capsys)
+    assert "produce them before a paid run" in said[-1]
+    assert list(read_traces(tmp_path / "main-claude-haiku-5-5")) == []
+
+
+def test_estimate_prints_the_core_grid_and_its_total(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    second = [replace(e, set="second-model") for e in entries() if e.cycle == 1 and e.key == "q0"]
+    monkeypatch.setattr(cli, "practice_cases", lambda: CASES)
+    monkeypatch.setattr(cli, "read_manifest", lambda: entries() + second)
+    monkeypatch.setattr(cli, "MemoryFiles", lambda: MemoryFiles(tmp_path))
+    assert main(["estimate", "--counter", "chars", "--cases", "2"]) == 0
+    said = lines(capsys)
+    text = "\n".join(said)
+    assert "Main run: 2 cases, high" in text
+    assert "Second summary run" in text
+    assert "Second-model run: 2 cases, medium (claude-sonnet-5-5 prices" in text
+    assert said[-1].startswith("Core grid total: ")
+
+
+def test_estimate_without_a_model_refuses_run_options(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["estimate", "--arms", "floor"]) == 1
+    said = lines(capsys)
+    assert "--arms need --model" in said[0]
+
+
+# The fake model.
+
+
+def test_the_fake_searches_once_then_answers_in_the_schema_shape() -> None:
+    fake = AnsweringFake()
+    schema = {"type": "object", "properties": {"Q1": {"type": "array"}}}
+    question: list[MessageParam] = [{"role": "user", "content": "q"}]
+    searched = fake.complete("s", question, [SEARCH_TOOL], "high", output_schema=schema)
+    assert searched.stop_reason == "tool_use"
+    [call] = searched.tool_calls
+    after: list[MessageParam] = [
+        *question,
+        {"role": "assistant", "content": searched.content},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call.id}]},
+    ]
+    answered = fake.complete("s", after, [SEARCH_TOOL], "high", output_schema=schema)
+    assert json.loads(answered.text) == {"Q1": []}
+    no_calls = fake.complete("s", question, [SEARCH_TOOL], "high", tool_choice={"type": "none"})
+    assert json.loads(no_calls.text) == {"Q1": "NOT_STATED"}
+
+
+def test_the_fake_writes_a_cached_prefix_once_then_reads_it() -> None:
+    fake = AnsweringFake()
+    context: MessageParam = {"role": "user", "content": "the whole conversation " * 50}
+    first = fake.complete("s", [context, {"role": "user", "content": "a"}], [], "high", [0])
+    second = fake.complete("s", [context, {"role": "user", "content": "b"}], [], "high", [0])
+    assert first.usage.cache_write > 0 and first.usage.cache_read == 0
+    assert second.usage.cache_read == first.usage.cache_write and second.usage.cache_write == 0
+    plain = fake.complete("s", [context], [], "high")
+    assert plain.usage.cache_write == plain.usage.cache_read == 0
+
+
+# The whole grid.
+
+
+@pytest.mark.integration
+def test_the_full_grid_runs_against_the_fake(tmp_path: Path) -> None:
+    gates = write_gates(tmp_path / "gates.json", passed=True, harness=harness_hash())
+    arms: list[Arm] = list(ARMS)
+    args = ["run", "--arms", *arms, "--cases", "48", "--model", "fake", "--max-usd", "1"]
+    args += ["--runs-dir", str(tmp_path / "runs"), "--gates", str(gates), "--concurrency", "16"]
+    assert main(args) == 0
+    traces = list(read_traces(tmp_path / "runs" / "main-fake"))
+    expected = grid(cli.select(cli.read_manifest(), "main", 48), arms)
+    assert len(traces) == len(expected)
+    assert {t.question_id for t in traces} == {i.question_id for i in expected}
