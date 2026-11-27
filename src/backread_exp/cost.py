@@ -9,9 +9,9 @@ Every paid call goes through a `SpendGuard`:
 
 `paid_call` refuses the call before it is made if its worst case would take the run past its
 `--max-usd` or the project past `PROJECT_CAP_USD`. `record` prices the call's real usage and
-appends one line to the ledger. No guard can be built while the `plan-frozen` tag is missing, so
-no paid call can be made before the plan is frozen. `GuardedModel` and `GuardedProvider` do this
-for the reader's calls and the compactor's.
+appends one line to the ledger. No guard can be built unless the `plan-frozen` tag points at
+`PLAN_FROZEN_AT`, so no paid call can be made before the plan is frozen or after the tag moves.
+`GuardedModel` and `GuardedProvider` do this for the reader's calls and the compactor's.
 
 The project cap is a constant here and nothing takes it as a parameter: raising it is a code
 change, visible in a diff.
@@ -60,6 +60,8 @@ PROJECT_CAP_USD = 100.0
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PLAN_FROZEN_TAG = "plan-frozen"
+PLAN_FROZEN_AT = "7d799495057287e81d9ac082d4b90222d4555533"
+"""The commit `plan-frozen` was made on. Matches `FROZEN_AT` in `scripts/check_plan_frozen.py`."""
 
 
 # Prices.
@@ -253,7 +255,7 @@ class SpendCapError(SpendError):
 
 
 class PlanNotFrozenError(SpendError):
-    """The `plan-frozen` tag is missing, so no paid call is allowed."""
+    """The `plan-frozen` tag is missing or moved, so no paid call is allowed."""
 
 
 class UnpricedModelError(SpendError):
@@ -269,14 +271,15 @@ class PaidRunInProgressError(SpendError):
 
 
 def plan_is_frozen(repo: Path = REPO_ROOT) -> bool:
-    """Whether the repository has the `plan-frozen` tag."""
+    """Whether the repository's `plan-frozen` tag points at `PLAN_FROZEN_AT`."""
     tag = f"refs/tags/{PLAN_FROZEN_TAG}^{{commit}}"
     result = subprocess.run(
         ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", tag],
         capture_output=True,
+        text=True,
         check=False,
     )
-    return result.returncode == 0
+    return result.returncode == 0 and result.stdout.strip() == PLAN_FROZEN_AT
 
 
 def shared_spend_dir(repo: Path) -> Path:
@@ -311,7 +314,8 @@ class SpendGuard:
     ) -> None:
         if not plan_is_frozen(repo):
             raise PlanNotFrozenError(
-                f"no {PLAN_FROZEN_TAG!r} tag in {repo}: paid calls start once PLAN.md is frozen"
+                f"{PLAN_FROZEN_TAG!r} in {repo} is missing or not at {PLAN_FROZEN_AT}: paid calls"
+                " need the tag on the commit that froze PLAN.md"
             )
         _check_max_usd(max_usd)
         self.run_id = run_id
