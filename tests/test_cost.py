@@ -118,10 +118,10 @@ def ledger(tmp_path: Path) -> Ledger:
     return Ledger(tmp_path / "results" / "ledger.jsonl")
 
 
-def entry(run_id: str, usd: float) -> LedgerEntry:
+def entry(run_id: str, usd: float, time: str = "2026-11-26T00:00:00+00:00") -> LedgerEntry:
     return LedgerEntry(
         id=uuid.uuid4().hex,
-        time="2026-11-26T00:00:00+00:00",
+        time=time,
         run_id=run_id,
         model=HAIKU,
         input_tokens=0,
@@ -238,6 +238,12 @@ def test_a_broken_ledger_line_stops_everything(ledger: Ledger, frozen_repo: Path
         SpendGuard("a", max_usd=1, ledger=ledger, repo=frozen_repo)
 
 
+def test_a_ledger_time_without_a_zone_stops_everything(ledger: Ledger, frozen_repo: Path) -> None:
+    ledger.append(entry("a", 0.25, time="2026-11-26T00:00:00"))
+    with pytest.raises(LedgerError, match=r"ledger.jsonl:1.*no time zone"):
+        SpendGuard("a", max_usd=1, ledger=ledger, repo=frozen_repo)
+
+
 # The plan-frozen tag.
 
 
@@ -346,6 +352,35 @@ def test_the_run_cap_stops_a_run_part_way_and_leaves_the_ledger_consistent(
         run_until_refused(again, 1)
 
 
+def test_the_run_cap_leaves_out_spend_under_the_run_id_from_before_since(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    """A superseded run spent under the same id before this run's directory was created."""
+    ledger.append(entry("pilot", 0.04, time="2026-11-26T00:59:59+00:00"))
+    ledger.append(entry("pilot", 0.003, time="2026-11-26T01:00:00+00:00"))  # this run's own
+    ledger.append(entry("other", 0.5, time="2026-11-26T02:00:00+00:00"))
+    since = "2026-11-26T02:00:00+01:00"  # the same moment as 01:00 UTC
+
+    guard = SpendGuard("pilot", max_usd=0.05, ledger=ledger, repo=frozen_repo, since=since)
+    assert guard.run_spent == pytest.approx(0.003)
+    assert guard.earlier_spent == pytest.approx(0.04)
+    assert guard.project_spent == pytest.approx(0.543)
+    # Room for calls the earlier $0.04 would have refused.
+    assert run_until_refused(guard, 2) == 2
+    guard.close()
+
+    everything = SpendGuard("pilot", max_usd=0.05, ledger=ledger, repo=frozen_repo)
+    assert everything.run_spent == pytest.approx(0.043 + 2 * cost_usd(HAIKU, CALL))
+    assert everything.earlier_spent == 0
+    everything.close()
+
+
+def test_since_must_name_its_zone(frozen_repo: Path, ledger: Ledger) -> None:
+    with pytest.raises(ValueError, match="no time zone"):
+        SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo, since="2026-11-26T00:00:00")
+    SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo).close()  # the lock is free
+
+
 def test_the_project_cap_counts_every_run(frozen_repo: Path, ledger: Ledger) -> None:
     ledger.append(entry("earlier", PROJECT_CAP_USD - 0.01))
     guard = SpendGuard("next", max_usd=50, ledger=ledger, repo=frozen_repo)
@@ -359,7 +394,13 @@ def test_the_project_cap_counts_every_run(frozen_repo: Path, ledger: Ledger) -> 
 def test_the_project_cap_is_a_constant_no_flag_can_raise(frozen_repo: Path, ledger: Ledger) -> None:
     assert PROJECT_CAP_USD == 100.0
     # Nothing that builds a guard takes the project cap.
-    assert set(inspect.signature(SpendGuard).parameters) == {"run_id", "max_usd", "ledger", "repo"}
+    assert set(inspect.signature(SpendGuard).parameters) == {
+        "run_id",
+        "max_usd",
+        "ledger",
+        "repo",
+        "since",
+    }
     parser = argparse.ArgumentParser()
     add_max_usd_argument(parser)
     with pytest.raises(SystemExit):

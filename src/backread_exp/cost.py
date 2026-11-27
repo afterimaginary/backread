@@ -31,6 +31,11 @@ calls of every checkout and worktree on this machine, merged or not. Project spe
 entry found in either, once. A guard holds a lock in that shared directory for as long as it is
 open, so only one paid run goes at a time on the machine. It reads the ledgers once, when it is
 built. Threads within one run may share it.
+
+The run cap counts the entries under the guard's run id, and only those made since `since` when
+it is given. A grid run passes the time its run directory was created, so a resume counts every
+earlier attempt in that directory, while spend under the same id by a run whose directory was
+later moved aside (a superseded pilot) is left to that run.
 """
 
 import argparse
@@ -254,9 +259,11 @@ class Ledger:
         entries: list[LedgerEntry] = []
         for number, line in enumerate(self.path.read_text().splitlines(), start=1):
             try:
-                entries.append(LedgerEntry(**json.loads(line)))
-            except (json.JSONDecodeError, TypeError) as error:
+                entry = LedgerEntry(**json.loads(line))
+                _aware(entry.time)
+            except (ValueError, TypeError) as error:
                 raise LedgerError(f"{self.path}:{number} is not a ledger entry: {error}") from None
+            entries.append(entry)
         return entries
 
     def append(self, entry: LedgerEntry) -> None:
@@ -363,13 +370,17 @@ class SpendGuard:
         max_usd: float,
         ledger: Ledger | None = None,
         repo: Path = REPO_ROOT,
+        since: str | None = None,
     ) -> None:
+        """`since`, an ISO 8601 time with a zone, limits the run cap to entries made at or after
+        it."""
         if not plan_is_frozen(repo):
             raise PlanNotFrozenError(
                 f"{PLAN_FROZEN_TAG!r} in {repo} is missing or not at {PLAN_FROZEN_AT}: paid calls"
                 " need the tag on the commit that froze PLAN.md"
             )
         _check_max_usd(max_usd)
+        start = None if since is None else _aware(since)
         self.run_id = run_id
         self.max_usd = max_usd
         self.ledger = ledger or Ledger(repo / "results" / "ledger.jsonl")
@@ -383,7 +394,10 @@ class SpendGuard:
             raise
         every_call = union(committed, shared)
         self._project_spent = spent(every_call)
-        self._run_spent = spent(every_call, run_id)
+        mine = [e for e in every_call if e.run_id == run_id]
+        before = [start is not None and _aware(e.time) < start for e in mine]
+        self._run_spent = spent([e for e, old in zip(mine, before, strict=True) if not old])
+        self._earlier_spent = spent([e for e, old in zip(mine, before, strict=True) if old])
         self._in_flight: set[PaidCall] = set()
         self._stopped: SpendError | None = None
         self._lock = threading.Lock()
@@ -420,8 +434,14 @@ class SpendGuard:
 
     @property
     def run_spent(self) -> float:
-        """Recorded spend under this run id, earlier attempts at the same run included."""
+        """Recorded spend under this run id since `since`, earlier attempts at the run included.
+        The run cap counts this."""
         return self._run_spent
+
+    @property
+    def earlier_spent(self) -> float:
+        """Spend under this run id from before `since`, by an earlier run the cap leaves out."""
+        return self._earlier_spent
 
     @contextmanager
     def paid_call(
@@ -551,6 +571,14 @@ def _stop_reason(call: "PaidCall", usage: AnyUsage | None, usd: float) -> SpendE
             "was too low, so the guard has stopped"
         )
     return None
+
+
+def _aware(text: str) -> datetime:
+    """An ISO 8601 time, which must name its zone so times compare across machines."""
+    moment = datetime.fromisoformat(text)
+    if moment.tzinfo is None:
+        raise ValueError(f"{text!r} has no time zone")
+    return moment
 
 
 def _lock(path: Path) -> IO[str]:
