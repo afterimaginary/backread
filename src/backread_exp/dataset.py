@@ -1,7 +1,10 @@
 """Loads the CompactBench `practice` suite as typed cases, cycles, turns and questions.
 
 CompactBench builds its suites with its own loader, `expand_suite`, which is pure: the same
-package version always gives the same cases, generated locally from seeds with no download.
+package version always gives the same cases, generated locally from seeds. The generator sizes
+each conversation with the `cl100k_base` tokenizer, so the first load downloads tiktoken's
+tokenizer file (hash-checked, cached under `TIKTOKEN_CACHE_DIR` or the temp directory); every
+load after that is offline.
 The suite version is checked at load so a CompactBench upgrade that changes the suite fails
 loudly instead of silently changing the experiment.
 

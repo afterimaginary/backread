@@ -5,6 +5,7 @@ import socket
 from collections.abc import Iterator
 
 import pytest
+from compactbench.tokens import count_tokens
 
 from backread_exp.dataset import Case, Turn, load_practice
 
@@ -15,7 +16,12 @@ SUITE_DIGEST = "e8b4e83f4758eac738398e575a3e5835ab551fa32cdc78e08dd63cf516e7cc28
 
 @pytest.fixture(scope="module")
 def cases() -> Iterator[tuple[Case, ...]]:
-    """Loads the suite with every new network connection refused."""
+    """Loads the suite with every new network connection refused, after the first fetch.
+
+    CompactBench sizes each generated conversation with the `cl100k_base` tokenizer, whose file
+    tiktoken downloads on first use. Counting once beforehand is that first fetch.
+    """
+    count_tokens("fetch the tokenizer file")
 
     def refuse(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("loading the dataset opened a network connection")
