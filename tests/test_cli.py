@@ -247,6 +247,30 @@ def test_an_unreadable_transcript_exits_2(
     assert err.startswith("Could not read the transcript:")
 
 
+def test_a_star_in_the_transcript_path_is_expanded(
+    session: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The hook writes the project folder as `*` when the whole path is too long.
+    pattern = session.parent.parent / "*" / session.name
+    status, out, _ = run(capsys, "search", "--transcript", str(pattern), "brake", "pads")
+    assert status == 0
+    assert f"session {SESSION})" in out
+
+
+@pytest.mark.parametrize(("copies", "found"), [(0, "no file"), (2, "2 files")])
+def test_a_star_must_match_one_transcript(
+    tmp_path: Path, copies: int, found: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for number in range(copies):
+        (tmp_path / f"p{number}").mkdir()
+        shutil.copy(MAIN, tmp_path / f"p{number}" / MAIN.name)
+    pattern = str(tmp_path / "*" / MAIN.name)
+    status, out, err = run(capsys, "get", "--transcript", pattern, "L4")
+    assert status == 2
+    assert out == ""
+    assert err == f"--transcript {pattern} matches {found}; it must match exactly one transcript.\n"
+
+
 def test_bad_arguments_exit_2(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as raised:
         main(["search"])

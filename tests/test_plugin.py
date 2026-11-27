@@ -3,12 +3,15 @@
 import io
 import json
 import re
+import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 import backread
+from backread import cli
 from backread.hook import MAX_CHARS, NUDGE, line, main
 
 ROOT = Path(__file__).parents[1]
@@ -33,7 +36,8 @@ def run_hook(stdin: str) -> str:
 
 
 def test_nudge_is_the_winning_arms_frozen_sentence() -> None:
-    # search-nudged's sentence until REPORT.md names the best search arm.
+    # search-nudged's sentence until REPORT.md names the best search arm. If that is `search`,
+    # which has no nudge, read its frozen wording from PLAN.md here instead.
     assert frozen_nudge() == NUDGE
 
 
@@ -54,7 +58,7 @@ def test_nudge_is_the_winning_arms_frozen_sentence() -> None:
         ),
         (
             f"/home/someone/.claude/projects/-{'a' * 120}/{SESSION}",
-            f"--transcript ~/.claude/projects/*/{SESSION}`.",
+            f"--transcript '~/.claude/projects/*/{SESSION}'`.",
         ),
         (f"/home/someone/{'a' * 300}.jsonl", "`backread search <words>`."),
         (None, "`backread search <words>`."),
@@ -64,8 +68,22 @@ def test_line_names_the_transcript_when_it_fits(transcript: str | None, expected
     text = line(transcript, HOME)
     assert text.startswith(f"{NUDGE} The search tool is `backread search <words>")
     assert text.endswith(expected)
-    assert len(text) < MAX_CHARS
+    assert len(text + "\n") < MAX_CHARS
     assert "\n" not in text
+
+
+def test_the_star_spelling_finds_the_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("BACKREAD_CACHE_DIR", str(tmp_path / "cache"))
+    project = tmp_path / ".claude" / "projects" / f"-{'a' * 120}"
+    shutil.copytree(FIXTURE, project)
+    text = line(str(project / SESSION), tmp_path)
+    command = shlex.split(text.split("`")[1].replace("<words>", "brake pads"))
+    assert command[-1] == f"~/.claude/projects/*/{SESSION}"  # unquoted by the shell
+    assert cli.main(command[1:]) == 0
+    assert "Brake pads: rear pads are at about 30 percent" in capsys.readouterr().out
 
 
 def test_hook_prints_one_line_after_a_compaction() -> None:
@@ -141,7 +159,7 @@ def test_plugin_hook_command_prints_the_line(tmp_path: Path) -> None:
         cwd=tmp_path,
     )
     assert result.stdout == line("/srv/projects/-w/s.jsonl", Path.home()) + "\n"
-    assert len(result.stdout.rstrip("\n")) < MAX_CHARS
+    assert len(result.stdout) < MAX_CHARS
 
 
 def test_plugin_ignores_modules_in_the_working_directory(tmp_path: Path) -> None:

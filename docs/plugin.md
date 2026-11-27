@@ -17,7 +17,9 @@ From Claude Code:
 
 The repository root holds the marketplace (`.claude-plugin/marketplace.json`), which lists the one plugin in `plugin/`. To try a checkout without installing, start Claude Code with `claude --plugin-dir plugin`.
 
-It needs Python 3.13 or later as `python3`, `python3.13` or newer on the `PATH`. Without one it runs through [uv](https://docs.astral.sh/uv/), which fetches a Python the first time. The launcher is a POSIX shell script, so it runs on macOS and Linux.
+It needs Python 3.13 or later as `python3`, `python3.13` or newer on the `PATH`. Without one it runs through [uv](https://docs.astral.sh/uv/), which fetches a Python the first time. The launcher is a POSIX shell script, so it runs on macOS and Linux. The hook's timeout is 120 seconds, long enough for uv to fetch a Python on the first compaction.
+
+claude.ai and Cowork don't install plugins with a top-level `bin/` folder, so this plugin is for Claude Code only.
 
 ## The hook
 
@@ -31,7 +33,7 @@ The summary in <context> may be out of date: check exact values, owners, dates a
 
 The first sentence is `NUDGE` in [`src/backread/hook.py`](../src/backread/hook.py), the only place it is written. It is to be the sentence of the search arm that does best in the experiment, and a test checks it matches the frozen wording in [PLAN.md](../PLAN.md#nudge-sentence). Until REPORT.md is written it is `search-nudged`'s.
 
-The rest names this session's transcript, from the hook's `transcript_path` input, so `backread` reads this session even when another one in the same folder wrote last. When the whole path would make the line too long, the project folder is written as `*`, which the shell expands to the one folder holding that session; when that is too long too, the line leaves the transcript out and `backread` falls back to the newest transcript for the folder.
+The rest names this session's transcript, from the hook's `transcript_path` input, so `backread` reads this session even when another one in the same folder wrote last. When the whole path would make the line too long, the project folder is written as `*` and the path is quoted; `backread` expands the `*` to the one folder holding that session. When that is too long too, the line leaves the transcript out and `backread` falls back to the newest transcript for the folder.
 
 ## How the bundled copy works
 

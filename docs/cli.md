@@ -15,7 +15,7 @@ The [Claude Code plugin](plugin.md) bundles it, with a skill and a hook that poi
 
 Both commands read the most recently written main transcript in Claude Code's project folder for the working directory: `~/.claude/projects/<project>/` (or under `$CLAUDE_CONFIG_DIR`), where `<project>` is the directory's path with every character other than an ASCII letter or digit replaced by `-`. When that folder has no transcript, the nearest parent directory's folder is used, so it also works from a subdirectory of the session's.
 
-Search output names the project folder and session it read. `--transcript PATH` names the transcript instead. Pass it when several sessions are running in the same directory, since the newest file may belong to another one; a hook gets the right path as `transcript_path`.
+Search output names the project folder and session it read. `--transcript PATH` names the transcript instead. A `*` in it stands for one folder, and backread expands it itself, so `--transcript '~/.claude/projects/*/<session>.jsonl'` works quoted or not; it must match exactly one file. Pass it when several sessions are running in the same directory, since the newest file may belong to another one; a hook gets the right path as `transcript_path`.
 
 ## Output
 

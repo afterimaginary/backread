@@ -8,7 +8,7 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/run\" backread.hook",
-            "timeout": 10
+            "timeout": 120
           }
         ]
       }

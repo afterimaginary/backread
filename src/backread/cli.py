@@ -10,6 +10,7 @@ search yet), 2 when the command couldn't run (bad arguments, an unknown handle, 
 """
 
 import argparse
+import glob
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -43,7 +44,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return CANNOT_RUN
     try:
-        path = Path(args.transcript).expanduser() if args.transcript else find_transcript()
+        path = transcript_path(args.transcript) if args.transcript else find_transcript()
         loaded = load(path)
     except TranscriptNotFound as error:
         print(error, file=sys.stderr)
@@ -59,6 +60,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     return get(loaded, args.handle)
 
 
+def transcript_path(given: str) -> Path:
+    """The transcript `--transcript` names, with `~` expanded.
+
+    A `*` the shell left unexpanded, as in `~/.claude/projects/*/<session>.jsonl`, is expanded
+    here, and must match exactly one file.
+    """
+    path = Path(given).expanduser()
+    if "*" not in given or path.exists():
+        return path
+    matches = glob.glob(str(path))
+    if len(matches) != 1:
+        found = "no file" if not matches else f"{len(matches)} files"
+        raise TranscriptNotFound(
+            f"--transcript {given} matches {found}; it must match exactly one transcript."
+        )
+    return Path(matches[0])
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="backread",
@@ -71,7 +90,8 @@ def _parser() -> argparse.ArgumentParser:
     transcript.add_argument(
         "--transcript",
         metavar="PATH",
-        help="the main session transcript to read (default: the newest for this folder)",
+        help="the main session transcript to read, where a * may stand for one folder "
+        "(default: the newest for this folder)",
     )
     search_command = commands.add_parser(
         "search",
