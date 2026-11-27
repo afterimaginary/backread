@@ -19,7 +19,7 @@ import backread_exp.grid as cli
 import backread_exp.run as runner
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.cli import main
-from backread_exp.cost import Ledger, SpendGuard
+from backread_exp.cost import Ledger, LedgerEntry, SpendGuard
 from backread_exp.estimate import CharCounter
 from backread_exp.gates import harness_hash
 from backread_exp.model import AnsweringFake, Effort, Reply, Usage
@@ -455,8 +455,8 @@ def test_an_error_in_a_paid_run_stops_every_further_paid_call(
             super().stop(reason)
             stopped.set()
 
-    def guard(run_id: str, *, max_usd: float) -> Guard:
-        return Guard(run_id, max_usd=max_usd, repo=repo)
+    def guard(run_id: str, *, max_usd: float, since: str) -> Guard:
+        return Guard(run_id, max_usd=max_usd, repo=repo, since=since)
 
     def chars(model: str, say: object) -> CharCounter:
         return CharCounter()
@@ -483,6 +483,79 @@ def test_an_error_in_a_paid_run_stops_every_further_paid_call(
     assert stopped.is_set()
     assert len(Ledger(repo / "results" / "ledger.jsonl").entries()) == 2
     assert list(read_traces(tmp_path / f"main-{model.name}")) == []
+
+
+class PaidFake(AnsweringFake):
+    """`AnsweringFake` standing in for a paid model, so a run goes through the spend guard."""
+
+    max_tokens = 1_000
+
+    def __init__(self) -> None:
+        super().__init__("claude-haiku-5-5")
+
+
+def test_a_paid_run_caps_only_spend_since_its_directory_was_created(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An earlier run under the same id, its directory since moved aside, spent more than this
+    run's cap; this run is capped on its own spend, resumes included."""
+    synthetic_data(monkeypatch)
+    repo = frozen_repo(tmp_path, monkeypatch)
+    ledger = Ledger(repo / "results" / "ledger.jsonl")
+    run_id = "main-claude-haiku-5-5"
+    earlier = LedgerEntry(
+        id="superseded",
+        time="2026-11-26T00:00:00+00:00",
+        run_id=run_id,
+        model="claude-haiku-5-5",
+        input_tokens=0,
+        cache_write_tokens=0,
+        cache_read_tokens=0,
+        output_tokens=0,
+        usd=0.9,
+    )
+    ledger.append(earlier)
+
+    def guard(run_id: str, *, max_usd: float, since: str) -> SpendGuard:
+        return SpendGuard(run_id, max_usd=max_usd, repo=repo, since=since)
+
+    def chars(model: str, say: object) -> CharCounter:
+        return CharCounter()
+
+    monkeypatch.setattr(cli, "SpendGuard", guard)
+
+    def paid_model(name: str) -> PaidFake:
+        return PaidFake()
+
+    def memory_files(root: Path) -> Memories:
+        return Memories()
+
+    monkeypatch.setattr(cli, "AnthropicModel", paid_model)
+    monkeypatch.setattr(cli, "MemoryFiles", memory_files)
+    monkeypatch.setattr(cli, "best_counter", chars)
+
+    def paid_args(cases: int) -> list[str]:
+        args = run_args(tmp_path, "--cases", str(cases), "--max-usd", "0.5")
+        args[2:5] = ["floor", "--model", "claude-haiku-5-5"]
+        return args
+
+    assert main(paid_args(1)) == 0
+    said = lines(capsys)
+    run_dir = tmp_path / run_id
+    first = list(read_traces(run_dir))
+    assert len(first) == len(entries()) // 2
+    assert "Spent so far: $0.0000 on this run, $0.9000 in the project. Run cap $0.50." in said
+    assert any(line.startswith("Not counted against the cap: $0.9000") for line in said)
+
+    # A resume counts the first attempt's spend, and still leaves out the earlier run's.
+    own = sum(e.usd for e in ledger.entries() if e.id != earlier.id)
+    assert own == pytest.approx(sum(t.usd for t in first)) and own > 0
+    assert main(paid_args(2)) == 0
+    said = lines(capsys)
+    assert f"Spent so far: ${own:.4f} on this run, ${0.9 + own:.4f} in the project." in " ".join(
+        said
+    )
+    assert len(list(read_traces(run_dir))) == len(entries())
 
 
 def test_a_grid_run_raises_the_billed_failure_not_the_refusal_after_it(
@@ -522,6 +595,15 @@ def test_a_grid_run_raises_the_billed_failure_not_the_refusal_after_it(
 def test_fake_runs_go_to_an_ignored_directory_by_default() -> None:
     ignored = subprocess.run(
         ["git", "check-ignore", "-q", str(cli.FAKE_RUNS_DIR / "main-fake" / "traces.jsonl")],
+        cwd=cli.REPO_ROOT,
+        check=False,
+    )
+    assert ignored.returncode == 0
+
+
+def test_run_locks_are_ignored() -> None:
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", str(runner.RUNS_DIR / "main-fake" / runner.LOCK)],
         cwd=cli.REPO_ROOT,
         check=False,
     )
