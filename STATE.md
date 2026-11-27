@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)
 - Transcript parser: the conversation before the last compaction, with its subagents, as records with line handles ([what it searches](docs/transcript-format.md#what-backread-searches)) (#30)
 - The run cap prices a call's prompt at twice its cl100k count (the project cap keeps the byte bound), and calls wait for others in flight instead of being refused, so 1.5x caps no longer refuse normal runs (#60)
 - Memories at both budgets for the 3 pilot cases, $0.18 spent, 1.6x the estimate ([compaction notes](docs/compaction-notes.md)) (#19)

@@ -5,12 +5,13 @@ The components, from [the brief](brief.md). Each is planned unless marked built:
 - **Search module** (`backread/search.py`, built): BM25 keyword search over `(id, text)` records, split into chunks of about 800 characters, returning capped snippets with a record id and chunk handle. Standard library only, with no knowledge of the benchmark or Claude Code. The module docstrings describe the tokeniser, chunking and snippet rules.
 - **Experiment harness:** loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question.
 - **Report:** regenerates every table and chart from saved traces.
-- **`backread` command and plugin:** reads Claude Code transcript files, indexes them with the search module, and exposes `search` and `get`.
+- **`backread` command** (`backread/cli.py` and `backread/store.py`, built): `backread search <words>` and `backread get <handle>` over the newest transcript for the working directory (or `--transcript`). The index is built on first use and cached on disk, keyed by the transcript through its last compaction. Usage, output and exit codes: [cli.md](cli.md).
+- **Claude Code plugin:** a skill telling the agent when to search, and a hook that adds one line after compaction.
 
 ## Layout
 
 ```
-src/backread/            the tool: search.py, transcript.py, cli.py. Standard library only.
+src/backread/            the tool: search.py, transcript.py, store.py, cli.py. Standard library only.
 src/backread_exp/        the experiment harness, one module per stage (dataset, sample, compact,
                          model, reader, arms, scoring, cost, trace, run, estimate, analyze, charts);
                          its commands run as `uv run python -m backread_exp <command>` (cli.py)
