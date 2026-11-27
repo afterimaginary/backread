@@ -42,7 +42,6 @@ from backread_exp.compact import (
 )
 from backread_exp.cost import (
     REPO_ROOT,
-    Assumptions,
     Estimate,
     GuardedProvider,
     SpendError,
@@ -57,6 +56,17 @@ from backread_exp.sample import ordered_cases
 COMPACT_OVERHEAD_TOKENS = 200
 """The compactor's prompt beyond the turns and the previous summary, in `cl100k_base` tokens.
 The allowance CompactBench's own estimator makes."""
+
+COMPACTOR_TOKENIZER_RATIO = 1.53
+"""Haiku input tokens billed per `cl100k_base` token of the projected compactor prompt (turns,
+previous summary at its full budget, `COMPACT_OVERHEAD_TOKENS`). Measured over the pilot's 30
+calls (`data/memories/`): 1.42 to 1.56 per call, 1.53 over all their tokens. Higher than the
+reader's `Assumptions.tokenizer_ratio`, since it also absorbs the compactor's real prompt text."""
+
+MEASURED_OUTPUT_TOKENS = {1024: 4_159, 4096: 10_356}
+"""Mean output tokens per compactor call at each budget, thinking included, over the pilot's 15
+calls per budget (`data/memories/`). Haiku writes past the budget and thinks first, so this is 3
+and 2.5 times the budget."""
 
 DEFAULT_CONCURRENCY = 4
 """Cases compacted at once. A case's cycles always run in order."""
@@ -123,25 +133,23 @@ def load_artifact(path: Path) -> CompactionArtifact:
     return CompactionArtifact.model_validate(record["artifact"])
 
 
-def estimate_memories(
-    todos: Sequence[Todo], budget: int, assumptions: Assumptions | None = None
-) -> Estimate:
+def estimate_memories(todos: Sequence[Todo], budget: int) -> Estimate:
     """Projected tokens and dollars for the compactor calls `todos` need, one per cycle.
 
-    The projection CompactBench's own estimator makes: each call reads the cycle's new turns, the
-    previous summary at its full budget after cycle 0, and the prompt's fixed text, and writes a
-    summary of the full budget. Counts are converted from `cl100k_base` to Haiku's tokens.
-    Thinking is billed as output too, so the real output may run higher; the pilot's measured
-    usage replaces this.
+    Input follows CompactBench's own projection: each call reads the cycle's new turns, the
+    previous summary at its full budget after cycle 0, and the prompt's fixed text, converted to
+    Haiku's tokens with `COMPACTOR_TOKENIZER_RATIO`. Output is the pilot's measured mean per call
+    at `budget` (`MEASURED_OUTPUT_TOKENS`), not CompactBench's assumption that a call writes the
+    budget, since Haiku writes past it and its thinking is billed as output too.
     """
-    ratio = (assumptions or Assumptions()).tokenizer_ratio
+    output = MEASURED_OUTPUT_TOKENS[budget]
     requests: list[Tokens] = []
     for item in todos:
         for position in range(item.start, len(item.case.cycles)):
             turns = render_turns(compactbench_turns(item.case.cycles[position].turns))
             summary = budget if position > 0 else 0
             prompt = count_tokens(turns) + summary + COMPACT_OVERHEAD_TOKENS
-            requests.append(Tokens(input=prompt * ratio, output=budget * ratio))
+            requests.append(Tokens(input=prompt * COMPACTOR_TOKENIZER_RATIO, output=output))
     return estimate(COMPACTOR_MODEL, requests)
 
 
