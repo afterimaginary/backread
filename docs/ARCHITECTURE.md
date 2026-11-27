@@ -2,7 +2,7 @@
 
 Nothing is built yet. The planned components, from [the brief](brief.md):
 
-- **Search module:** BM25 keyword search over a list of records, with capped snippets. Knows nothing about the benchmark or Claude Code.
+- **Search module** (`backread/search.py`, built): BM25 keyword search over a list of `(id, text)` records, standard library only, with no knowledge of the benchmark or Claude Code. Records are split into chunks of about 800 characters at paragraph, line, sentence or word breaks, and each chunk is scored on its own. The tokeniser keeps identifiers, versions, money and dates whole (`INC-4412`, `v2.4.0`, `$12,500`, `2026-03-01`) and also indexes their parts, so an exact match outranks a near miss while `4412` still finds `INC-4412`. `Index.search(query, k=3, snippet_chars=500, total_chars=1600)` returns snippets cut from the best chunks around their matching terms, each with its record id and a chunk handle (`<record id>#<n>`) that `Index.chunk` resolves.
 - **Experiment harness:** loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question.
 - **Report:** regenerates every table and chart from saved traces.
 - **`backread` command and plugin:** reads Claude Code transcript files, indexes them with the search module, and exposes `search` and `get`.
