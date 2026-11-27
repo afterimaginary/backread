@@ -21,7 +21,7 @@ The experiment's dataset is generated locally by CompactBench, which needs tikto
 | Command         | Does                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------- |
 | `make ready`    | Lint, format check, type check, unit tests, and the check that `PLAN.md` hasn't changed since it was frozen. Run it before opening a pull request. |
-| `make verify`   | `ready` plus slower integration tests, then `scripts/check_report.py`, which fails if `make report` changes a committed generated file. CI runs it on every PR. |
+| `make verify`   | `ready` plus slower integration tests, then `scripts/check_report.py`, which fails if `make report` changes a committed generated file or if README.md's numbers differ from `results/summary.json` and the spend ledger. CI runs it on every PR. |
 | `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
 | `make estimate` | Expected tokens and dollars for the real run, per arm, plus the memories still to make. |
 | `make report`   | Regenerates the tables (`results/summary.json`, `results/tables.md`), charts (`results/charts/`), gallery and the generated blocks in `REPORT.md` from the runs in `results/runs/`. |

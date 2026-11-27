@@ -9,7 +9,8 @@ ready:
 	$(UV) run --frozen python scripts/check_plan_frozen.py
 
 # Everything CI checks: ready, slower offline tests, and a check that `make report` leaves the
-# committed tables, charts and REPORT.md unchanged. Never makes a paid API call.
+# committed tables, charts and REPORT.md unchanged and that README.md's numbers match them.
+# Never makes a paid API call.
 verify: ready
 	$(UV) run --frozen pytest -q -m integration || [ $$? -eq 5 ]  # 5: no integration tests yet
 	$(UV) run --frozen python scripts/check_report.py

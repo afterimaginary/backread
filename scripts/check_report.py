@@ -5,12 +5,14 @@ It deletes the generated results, runs the report from the committed runs, then 
 generated files changed, appeared or went missing. Every file must come out byte for byte the
 same, except PNGs, whose compressed bytes differ between platforms (macOS and Linux encode the
 same pixels differently): a PNG passes when every pixel matches, and the committed bytes are put
-back so the tree stays clean.
+back so the tree stays clean. Then it checks that README.md, which restates the headline numbers
+in its own prose, still says what the summary and the spend ledger say (`backread_exp.readme`).
 
 Run from anywhere inside the repository: `uv run python scripts/check_report.py`.
 """
 
 import io
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -18,6 +20,10 @@ from pathlib import Path
 import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
+
+from backread_exp import gallery, readme
+from backread_exp.cost import Ledger
+from backread_exp.report import LEDGER
 
 ROOT = Path(__file__).resolve().parent.parent
 GENERATED = (
@@ -64,6 +70,17 @@ def main() -> int:
         print("\n".join(changed), file=sys.stderr)
         return 1
     print("check_report: the generated files match the saved runs")
+    summary = json.loads((ROOT / "results" / "summary.json").read_text(encoding="utf-8"))
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    picks = len(gallery.read_picks(ROOT / "results" / gallery.PICKS))
+    if stale := readme.problems(text, summary, Ledger(LEDGER).entries(), picks):
+        print(
+            "check_report: README.md disagrees with the summary, ledger or gallery picks:",
+            file=sys.stderr,
+        )
+        print("\n".join(f"- README.md {problem}" for problem in stale), file=sys.stderr)
+        return 1
+    print("check_report: README.md's numbers match the summary and the ledger")
     return 0
 
 

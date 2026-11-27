@@ -1,0 +1,164 @@
+"""The README's numbers, checked against the analysis and the spend ledger.
+
+The README restates the report's headline numbers inside its own prose, where REPORT.md's
+generated blocks can't go without changing how it reads. So instead of rewriting it, this
+module rebuilds each sentence or table row that holds a number from `summary.json` and the
+ledger, and `problems` names every one the README no longer contains word for word. The
+comparisons the README states in words ("used fewer tokens per question", "`search` is
+cheapest") are checked the same way: each phrase must still be in the README, and the analysis
+must still bear it out. `scripts/check_report.py` runs it after `make report`, so a re-analysis
+that moves a number fails `make verify` until the README says the same.
+
+Not checked here: the search caps, summary budgets, compaction count and spend cap (constants,
+not results), the estimates in "Rerun it" (from `estimate`, not the saved runs), the trace
+excerpt (a trimmed copy of the gallery's first pick), and the sentences that judge without a
+number: the by-cycle one ("about the same", "well ahead") and the second model's "same shape of
+result".
+"""
+
+from collections.abc import Sequence
+from typing import Any
+
+from backread_exp.analyze import ARMS, fmt_num, fmt_pct
+from backread_exp.cost import LedgerEntry
+from backread_exp.document import MAIN_SPEND, OTHER_SPEND, SPEND_PARTS, spend_parts
+
+CHART_ORDER = ("summary", "summary-big", "search", "search-nudged", "ceiling", "floor")
+"""The arms in the order the main chart's alt text lists them."""
+
+_COUNT_WORDS = ("No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine")
+
+
+def _word(n: int) -> str:
+    return _COUNT_WORDS[n] if n < len(_COUNT_WORDS) else str(n)
+
+
+def _signed(value: float) -> str:
+    return f"{value:+.3f}"
+
+
+def _per_thousand(usd: float | None) -> str:
+    return "n/a" if usd is None else f"${1000 * usd:.2f}"
+
+
+def _usd(entries: Sequence[LedgerEntry]) -> str:
+    return f"${sum(e.usd for e in entries):.2f}"
+
+
+def expected(
+    summary: dict[str, Any], ledger: Sequence[LedgerEntry], gallery_picks: int
+) -> list[str]:
+    """Every fragment of the README that holds a number, as the analysis, the ledger and the
+    number of gallery picks give it."""
+    main = summary["main"]
+    arms: dict[str, Any] = main["arms"]
+    model = main["model"]
+
+    def score(arm: str, places: int = 2) -> str:
+        return fmt_num(arms[arm]["score"]["point"], places)
+
+    h = {item["hypothesis"]: item for item in summary["hypotheses"]}
+    h1, h2, h3, h4 = h[1], h[2], h[3], h[4]
+    diff = h1["score_difference"]
+    per_arm = sorted({a["questions"] for a in arms.values()})
+    passed = sum(item["verdict"] == "pass" for item in summary["hypotheses"])
+    labels = dict(SPEND_PARTS)
+    parts = spend_parts(ledger)
+    memories = parts[labels["memories-"]]
+    total = sum(e.usd for e in ledger)
+    fragments = [
+        f"a 1,024-token summary plus search scored {score('search')}, against {score('summary')}"
+        f" for the summary alone and {score('summary-big')} for a summary four times the size.",
+        f"That is on `{model}`, with a capped keyword search",
+        f"Score against mean tokens per question for each arm on {model}, with 95% intervals: "
+        + ", ".join(f"{arm} {score(arm)}" for arm in CHART_ORDER),
+        f"{len(main['cases'])} long synthetic working conversations",
+        f"The main run asked {' or '.join(f'{n:,}' for n in per_arm)} questions in each arm.",
+        f"{_word(len(h))} hypotheses were fixed in [PLAN.md](PLAN.md) before any paid run."
+        f" {_word(passed)} passed.",
+        f"| **{h1['verdict']}** | {_signed(diff['point'])}, 95% interval"
+        f" [{fmt_num(diff['low'])}, {fmt_num(diff['high'])}] |",
+        f"| **{h2['verdict']}** | When the summary had left the answer out, the reader searched"
+        f" on {fmt_pct(h2['search_rate']['missing'])} of questions and got"
+        f" {fmt_pct(h2['recovery_rate']['missing'])} right; when the summary had given a wrong"
+        f" answer, it searched on {fmt_pct(h2['search_rate']['misled'])} and got"
+        f" {fmt_pct(h2['recovery_rate']['misled'])} right |",
+        f"| **{h3['verdict']}** | It cost more"
+        f" ({h3['tokens_per_question']['search-nudged']:,.0f} tokens per question against"
+        f" {h3['tokens_per_question']['search']:,.0f}), but its stale-answer rate came out"
+        f" slightly higher, not lower: {fmt_pct(arms['search-nudged']['stale_rate']['point'])}"
+        f" against {fmt_pct(arms['search']['stale_rate']['point'])}, a difference within noise |",
+        f"| **{h4['verdict']}** | {fmt_num(h4['score']['summary-big'])}, between `summary`'s"
+        f" {fmt_num(h4['score']['summary'])} and `ceiling`'s {fmt_num(h4['score']['ceiling'])} |",
+        f"including the ${total:.0f} already in it.",
+        f"${total:.2f} for the whole project, from the spend ledger:",
+        f"| Summaries ({len(memories):,} compactor calls) | {_usd(memories)} |",
+        f"| `{model}` grid: main run with pilot, plus a second `summary` run |"
+        f" {_usd(parts[MAIN_SPEND] + parts[labels['summary-rerun-']])} |",
+        f"| {OTHER_SPEND} | {_usd(parts[OTHER_SPEND])} |",
+        "| " + " | ".join(f"`{arm}`" for arm in ARMS) + " |",
+        "| " + " | ".join(_per_thousand(arms[arm]["usd_per_correct"]) for arm in ARMS) + " |",
+        f"The [gallery](REPORT.md#gallery) has {_word(gallery_picks - 1).lower()} more",
+    ]
+    second = summary["second_model"]
+    if second is not None:
+        fragments += [
+            f"| `{second['model']}` second-model run | {_usd(parts[labels['second-model-']])} |",
+            f"A second model, `{second['model']}`, ran a smaller grid",
+        ]
+    return fragments
+
+
+SECOND_MODEL_MENTION = "second-model run"
+"""How the README names the second-model run, which needs a second model in the summary."""
+
+
+def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
+    """Each comparison the README states in words, by its phrase, and whether it holds."""
+    arms: dict[str, Any] = summary["main"]["arms"]
+    h3 = next(item for item in summary["hypotheses"] if item["hypothesis"] == 3)
+    stale = h3["stale_rate_difference"]
+
+    def tokens(arm: str) -> float:
+        return arms[arm]["tokens_per_question"]
+
+    def per_correct(arm: str) -> float:
+        cost = arms[arm]["usd_per_correct"]
+        return float("inf") if cost is None else cost
+
+    def cheapest(among: Sequence[str]) -> str:
+        return min(among, key=per_correct)
+
+    better = [a for a in arms if arms[a]["score"]["point"] > arms["summary"]["score"]["point"]]
+    return {
+        "used fewer tokens per question than the bigger summary": tokens("search")
+        < tokens("summary-big"),
+        "and cost less per correct answer.": per_correct("search") < per_correct("summary-big"),
+        "| It cost more (": tokens("search-nudged") > tokens("search"),
+        "came out slightly higher, not lower": stale["point"] > 0,
+        "a difference within noise": stale["low"] <= 0 <= stale["high"],
+        "`summary` is cheapest per correct answer": cheapest(list(arms)) == "summary",
+        "`floor` scores zero": arms["floor"]["score"]["point"] == 0,
+        "Among the arms that score higher, `search` is cheapest.": bool(better)
+        and cheapest(better) == "search",
+    }
+
+
+def problems(
+    text: str, summary: dict[str, Any], ledger: Sequence[LedgerEntry], gallery_picks: int
+) -> list[str]:
+    """Why `text`, the README, disagrees with the analysis, the ledger and the number of gallery
+    picks; empty if it doesn't."""
+    found = [
+        f"expected, word for word: {fragment}"
+        for fragment in [*expected(summary, ledger, gallery_picks), *comparisons(summary)]
+        if fragment not in text
+    ]
+    found += [
+        f"says {phrase!r}, which the analysis no longer bears out"
+        for phrase, holds in comparisons(summary).items()
+        if phrase in text and not holds
+    ]
+    if summary["second_model"] is None and SECOND_MODEL_MENTION in text:
+        found.append(f"mentions a {SECOND_MODEL_MENTION}, but the summary has no second model")
+    return found
