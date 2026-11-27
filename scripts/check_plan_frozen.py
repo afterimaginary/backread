@@ -21,7 +21,8 @@ from pathlib import Path
 TAG = "plan-frozen"
 TAG_REF = f"refs/tags/{TAG}"
 FROZEN_AT = "7d799495057287e81d9ac082d4b90222d4555533"
-"""The commit `plan-frozen` was made on: the merge of the pull request that froze PLAN.md."""
+"""The commit `plan-frozen` was made on: the merge of the pull request that froze PLAN.md.
+The spend guard pins the same commit as `backread_exp.cost.PLAN_FROZEN_AT`."""
 PLAN = "PLAN.md"
 DEVIATIONS = "## Deviations"
 PLACEHOLDER = "- None yet."

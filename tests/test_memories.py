@@ -17,7 +17,7 @@ from compactbench.providers.mock import MockProvider
 from compactbench.runner.estimate import estimate_run
 from compactbench.scenarios import expand_suite, get_suite
 
-from backread_exp import cli
+from backread_exp import cli, cost
 from backread_exp.arms import MemoryFiles
 from backread_exp.compact import COMPACTOR_MODEL
 from backread_exp.cost import Assumptions, Ledger
@@ -66,7 +66,8 @@ def produce_case(case: Case, files: MemoryFiles, provider: Provider) -> int:
     return asyncio.run(produce([item], budget=BUDGET, provider=provider, files=files))
 
 
-def frozen_repo(tmp_path: Path) -> Path:
+def frozen_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository whose `plan-frozen` tag is on the commit the spend guard expects."""
     repo = tmp_path / "repo"
     repo.mkdir()
     for args in (
@@ -94,6 +95,10 @@ def frozen_repo(tmp_path: Path) -> Path:
             check=True,
             capture_output=True,
         )
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    monkeypatch.setattr(cost, "PLAN_FROZEN_AT", head)
     return repo
 
 
@@ -218,8 +223,10 @@ def test_estimate_is_compactbenchs_projection_in_haiku_tokens(budget: int) -> No
     assert ours.usd > 0
 
 
-def test_paid_calls_go_through_the_spend_guard(tmp_path: Path) -> None:
-    repo = frozen_repo(tmp_path)
+def test_paid_calls_go_through_the_spend_guard(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = frozen_repo(tmp_path, monkeypatch)
     files = MemoryFiles(tmp_path / "memories")
     case = first_case()
 
@@ -240,8 +247,8 @@ def test_paid_calls_go_through_the_spend_guard(tmp_path: Path) -> None:
     assert [e.input_tokens for e in entries] == [m["usage"]["input"] for m in saved]
 
 
-def test_the_run_cap_stops_before_any_call(tmp_path: Path) -> None:
-    repo = frozen_repo(tmp_path)
+def test_the_run_cap_stops_before_any_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = frozen_repo(tmp_path, monkeypatch)
     files = MemoryFiles(tmp_path / "memories")
 
     status, _ = run(
