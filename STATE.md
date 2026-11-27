@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Trace schema, writer with resume, and reader, with the [trace format](docs/trace-format.md) (#11)
 - Model interface, scripted fake model and Anthropic client (#8)
 - BM25 search module with capped snippets (#7)
 - How memories are produced: calling CompactBench's compactor directly, with [compaction notes](docs/compaction-notes.md) (#5)
