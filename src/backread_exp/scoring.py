@@ -8,14 +8,21 @@ installed, because a scorer change would silently change every number. See docs/
 
 from importlib.metadata import version
 
-from compactbench.contracts import NOT_STATED, Probe, ProbeFormat, ProbeResult, ValueKind
-from compactbench.scoring import NOT_STATED_TOKEN, counted, score_probe
+from compactbench.contracts import (
+    NOT_STATED,
+    Probe,
+    ProbeCategory,
+    ProbeFormat,
+    ProbeResult,
+    ValueKind,
+)
+from compactbench.scoring import counted, score_probe
 
 __all__ = [
     "COMPACTBENCH_VERSION",
     "NOT_STATED",
-    "NOT_STATED_TOKEN",
     "Probe",
+    "ProbeCategory",
     "ProbeFormat",
     "ProbeResult",
     "ValueKind",

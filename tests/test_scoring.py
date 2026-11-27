@@ -5,12 +5,12 @@ import tomllib
 from pathlib import Path
 
 import pytest
-from compactbench.contracts import ProbeCategory
 
 from backread_exp.scoring import (
     COMPACTBENCH_VERSION,
     NOT_STATED,
     Probe,
+    ProbeCategory,
     ProbeFormat,
     ProbeResult,
     ValueKind,
@@ -100,6 +100,9 @@ CASES: list[tuple[str, Probe, object, tuple[float, bool, bool, bool, bool]]] = [
     ("single abstains when an answer exists", SINGLE, "E", ABSTAIN_WRONG),
     ("single abstains rightly", SINGLE_ABSTAIN, "D", ABSTAIN_RIGHT),
     ("single answers when nothing was settled", SINGLE_ABSTAIN, "A", WRONG),
+    ("single abstains by option text", SINGLE_ABSTAIN, NOT_STATED, ABSTAIN_RIGHT),
+    ("single abstains with the value token", SINGLE_ABSTAIN, "NOT_STATED", UNPARSABLE),
+    ("single abstains in words", SINGLE_ABSTAIN, "unknown", UNPARSABLE),
     ("single letter out of range", SINGLE, "Z", UNPARSABLE),
     ("single no answer", SINGLE, None, UNPARSABLE),
     ("single object", SINGLE, {"answer": "A"}, UNPARSABLE),
@@ -114,6 +117,7 @@ CASES: list[tuple[str, Probe, object, tuple[float, bool, bool, bool, bool]]] = [
     ("multi abstains when answers exist", MULTI, [], WRONG),
     ("multi abstains rightly", MULTI_ABSTAIN, [], RIGHT),
     ("multi answers when nothing applies", MULTI_ABSTAIN, ["A"], WRONG),
+    ("multi abstains with the value token", MULTI_ABSTAIN, ["NOT_STATED"], UNPARSABLE),
     ("multi unknown letter", MULTI, ["A", "Z"], UNPARSABLE),
     ("multi no answer", MULTI, None, UNPARSABLE),
     # value: one exact value, normalized by its kind.
