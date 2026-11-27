@@ -6,6 +6,7 @@ ready:
 	$(UV) run --frozen ruff format --check
 	$(UV) run --frozen pyright
 	$(UV) run --frozen pytest -q
+	$(UV) run --frozen python scripts/check_plan_frozen.py
 
 # Everything CI checks: ready plus slower offline tests. Never makes a paid API call.
 verify: ready
