@@ -54,6 +54,6 @@ def test_experiment_modules_import() -> None:
         importlib.import_module(name)
 
 
-def test_tool_modules_import() -> None:
+def test_tool_modules_exist() -> None:
     names = {info.name for info in pkgutil.walk_packages(backread.__path__, "backread.")}
     assert {"backread.search", "backread.cli", "backread.transcript"} <= names
