@@ -14,7 +14,7 @@ The arms, hypotheses, seeds and pass conditions are fixed in [PLAN.md](PLAN.md).
 
 - **Main run:** `claude-haiku-5-5` at effort `high`, 48 cases; arms `floor`, `summary`, `summary-big`, `search`, `search-nudged`, `ceiling`; 1,802 questions per arm, 10,812 in all.
 - **Second `summary` run:** the `summary` arm asked again; 1,694 questions have a summary state in both runs.
-- **Second model:** not run yet.
+- **Second model:** `claude-sonnet-5-5` at effort `high`, 48 cases; arms `summary`, `summary-big`, `search`, `search-nudged`; 384 questions per arm.
 
 <!-- /generated:runs -->
 
@@ -250,8 +250,9 @@ Everything the project paid for, from the spend ledger:
 | Memories (compactor calls) | 480 | $2.94 |
 | Main run (pilot included) | 15,992 | $14.14 |
 | Second `summary` run | 1,802 | $0.55 |
+| Second model | 2,600 | $21.41 |
 | Calibration and checks | 521 | $3.09 |
-| **Total** | 18,795 | **$20.73** |
+| **Total** | 21,395 | **$42.13** |
 
 <!-- /generated:spend -->
 
@@ -259,13 +260,32 @@ Everything the project paid for, from the spend ledger:
 
 <!-- generated:chart:second-model -->
 
-No `second-model` chart yet: it needs a second-model run.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/second-model-dark.svg">
+  <img alt="Score and search rate for both models on their shared questions" src="results/charts/second-model-light.svg">
+</picture>
 
 <!-- /generated:chart:second-model -->
 
 <!-- generated:second-model -->
 
-No second-model run yet.
+`claude-sonnet-5-5` at effort `high`, 48 cases.
+
+| Arm | Questions | Score | 95% interval | Usable | Stale-answer rate | Trap rate | Tokens / question | $ / question | $ / correct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `summary` | 384 | 0.425 | [0.383, 0.469] | 100.0% | 10.0% of 209 | 0.0% of 170 | 2,262 | $0.0050 | $0.0119 |
+| `summary-big` | 384 | 0.617 | [0.568, 0.667] | 100.0% | 17.2% of 209 | 0.0% of 170 | 7,172 | $0.0152 | $0.0247 |
+| `search` | 384 | 0.812 | [0.776, 0.847] | 100.0% | 16.7% of 209 | 0.6% of 170 | 6,988 | $0.0158 | $0.0201 |
+| `search-nudged` | 384 | 0.797 | [0.759, 0.838] | 100.0% | 16.3% of 209 | 2.4% of 170 | 8,711 | $0.0197 | $0.0254 |
+
+On the questions both models answered:
+
+| Arm | Questions | Score, `claude-haiku-5-5` | Score, `claude-sonnet-5-5` | Search rate, `claude-haiku-5-5` | Search rate, `claude-sonnet-5-5` |
+| --- | --- | --- | --- | --- | --- |
+| `summary` | 384 | 0.416 | 0.425 |  |  |
+| `summary-big` | 384 | 0.561 | 0.617 |  |  |
+| `search` | 384 | 0.721 | 0.812 | 60.4% | 71.4% |
+| `search-nudged` | 384 | 0.767 | 0.797 | 100.0% | 94.5% |
 
 <!-- /generated:second-model -->
 

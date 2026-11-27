@@ -1,0 +1,55 @@
+{
+  "model": "claude-sonnet-5-5",
+  "counter": "token-counting endpoint",
+  "assumptions": "a sample (claude-sonnet-5-5, high, 24 questions per arm)",
+  "questions": 1536,
+  "total_usd": 21.09448,
+  "total": {
+    "requests": 2544.0,
+    "input": 9171080.0,
+    "cache_write": 0.0,
+    "cache_read": 0.0,
+    "output": 275232.0,
+    "usd": 21.09448
+  },
+  "by_arm": {
+    "summary": {
+      "questions": 384,
+      "requests": 384.0,
+      "input": 869440.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 14208.0,
+      "usd": 1.88096
+    },
+    "summary-big": {
+      "questions": 384,
+      "requests": 384.0,
+      "input": 2737088.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 53760.0,
+      "usd": 6.011776
+    },
+    "search": {
+      "questions": 384,
+      "requests": 800.0,
+      "input": 2454853.3333333335,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 96000.0,
+      "usd": 5.869706666666667
+    },
+    "search-nudged": {
+      "questions": 384,
+      "requests": 976.0,
+      "input": 3109698.6666666665,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 111264.0,
+      "usd": 7.332037333333333
+    }
+  },
+  "long_prompts": [],
+  "assumed_memories": 0
+}

@@ -1,0 +1,9 @@
+{
+  "run_id": "second-model-claude-sonnet-5-5",
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "question_set": "second-model",
+  "harness_hash": "1398cda76bb27a34a85d08e2faaa12c4d6dcbbcc47988df8d1d52ae79b2a5d60",
+  "commit": "1ef22006406454a2c5a1a6e5148538c7fae25a0b",
+  "created_at": "2026-11-27T06:58:04+00:00"
+}

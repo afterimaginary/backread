@@ -1146,6 +1146,646 @@
       "cheaper_per_correct": "search"
     }
   ],
-  "second_model": null,
-  "shared_questions": null
+  "second_model": {
+    "model": "claude-sonnet-5-5",
+    "effort": "high",
+    "run_ids": [
+      "second-model-claude-sonnet-5-5"
+    ],
+    "cases": [
+      "mixed-elite-c4-27718baeca50600b",
+      "mixed-elite-c4-600e64339fa1c0b3",
+      "mixed-elite-c4-24abb600bfb308a0",
+      "mixed-elite-c4-bc377be10d0f9828",
+      "mixed-elite-c4-45be9edbb853c95b",
+      "mixed-elite-c4-685a8ae64be18e22",
+      "mixed-elite-c4-01e59e8a0bfbdffe",
+      "mixed-elite-c4-dfa828edea633e4c",
+      "mixed-elite-c4-fb55cfac228f851b",
+      "mixed-elite-c4-8130819b5a382981",
+      "mixed-elite-c4-32aec5659318ef05",
+      "mixed-elite-c4-e9559ceeec6e5099",
+      "mixed-elite-c4-6fc972eb7ab92b46",
+      "mixed-elite-c4-01583eca6855f044",
+      "mixed-elite-c4-11f9836b44cb081c",
+      "mixed-elite-c4-dc680fa142732ba0",
+      "mixed-elite-c4-4594bc52185283e1",
+      "mixed-elite-c4-95cfe9e759ed53b6",
+      "mixed-elite-c4-304f70ed10710252",
+      "mixed-elite-c4-58e1c825c441ffa5",
+      "mixed-elite-c4-f0d116b4fd55738b",
+      "mixed-elite-c4-091f6994e370a98e",
+      "mixed-elite-c4-1a789531706561ce",
+      "mixed-elite-c4-6811b53c89505410",
+      "mixed-elite-c4-d1faf18f4f223cc7",
+      "mixed-elite-c4-e9f56de3a9f7e82b",
+      "mixed-elite-c4-a237b95e6c5611a7",
+      "mixed-elite-c4-cc7ed24db30d1bbf",
+      "mixed-elite-c4-7d84169f90d3aa33",
+      "mixed-elite-c4-285c514068734dec",
+      "mixed-elite-c4-a92d689b6af7253a",
+      "mixed-elite-c4-922d836a480ba818",
+      "mixed-elite-c4-6a27c589e910b09f",
+      "mixed-elite-c4-1ead193f6209443e",
+      "mixed-elite-c4-3edcc1c88b9d64c6",
+      "mixed-elite-c4-60b814288e6d995c",
+      "mixed-elite-c4-6f159f97e8ee63d8",
+      "mixed-elite-c4-19be5b59aac40628",
+      "mixed-elite-c4-ddf8e79c981ddacb",
+      "mixed-elite-c4-34acde0a47939470",
+      "mixed-elite-c4-5ba0b0875bbf27c6",
+      "mixed-elite-c4-4e93cc7e51b0fae3",
+      "mixed-elite-c4-180ddc790800bfa8",
+      "mixed-elite-c4-dedd868e0f618a88",
+      "mixed-elite-c4-d8c828f5aca64caf",
+      "mixed-elite-c4-07f1931537afe187",
+      "mixed-elite-c4-72e92b5b727db880",
+      "mixed-elite-c4-8092acb524557ca8"
+    ],
+    "questions": 1536,
+    "arms": {
+      "summary": {
+        "questions": 384,
+        "score": {
+          "point": 0.4247036499625478,
+          "low": 0.38340241342093656,
+          "high": 0.46906345148864037
+        },
+        "stale_rate": {
+          "point": 0.10047846889952153,
+          "low": 0.06666666666666667,
+          "high": 0.13861386138613863,
+          "stale": 21,
+          "questions": 209
+        },
+        "trap_rate": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "trapped": 0,
+          "questions": 170
+        },
+        "usable": {
+          "share": 1.0,
+          "usable": 384,
+          "questions": 384
+        },
+        "correct": 161,
+        "tokens_per_question": 2261.984375,
+        "usd_total": 1.917748,
+        "usd_per_question": 0.004994135416666667,
+        "usd_per_correct": 0.011911478260869565,
+        "by_cycle": [
+          {
+            "cycle": 4,
+            "questions": 384,
+            "score": 0.4247036499625478
+          }
+        ],
+        "by_family": {
+          "buried_constraint": {
+            "questions": 48,
+            "counted": 42,
+            "score": 0.6329365079365079
+          },
+          "decision_override": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.4375
+          },
+          "entity_confusion": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.5833333333333334
+          },
+          "reference_resolution": {
+            "questions": 48,
+            "counted": 46,
+            "score": 0.043478260869565216
+          },
+          "numeric_precision": {
+            "questions": 48,
+            "counted": 40,
+            "score": 0.55
+          },
+          "conditional_scope": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.43645833333333334
+          },
+          "task_continuity": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.10416666666666667
+          },
+          "provenance_authority": {
+            "questions": 48,
+            "counted": 41,
+            "score": 0.6097560975609756
+          }
+        },
+        "by_state": {
+          "held": {
+            "questions": 134,
+            "correct": 132,
+            "recovery_rate": 0.9850746268656716
+          },
+          "missing": {
+            "questions": 189,
+            "correct": 5,
+            "recovery_rate": 0.026455026455026454
+          },
+          "misled": {
+            "questions": 37,
+            "correct": 1,
+            "recovery_rate": 0.02702702702702703
+          }
+        },
+        "without_state": 24
+      },
+      "summary-big": {
+        "questions": 384,
+        "score": {
+          "point": 0.6165866861502466,
+          "low": 0.5679883186532217,
+          "high": 0.6670181151158707
+        },
+        "stale_rate": {
+          "point": 0.1722488038277512,
+          "low": 0.12807881773399016,
+          "high": 0.21875,
+          "stale": 36,
+          "questions": 209
+        },
+        "trap_rate": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "trapped": 0,
+          "questions": 170
+        },
+        "usable": {
+          "share": 1.0,
+          "usable": 384,
+          "questions": 384
+        },
+        "correct": 236,
+        "tokens_per_question": 7172.341145833333,
+        "usd_total": 5.832334,
+        "usd_per_question": 0.015188369791666668,
+        "usd_per_correct": 0.02471327966101695,
+        "by_cycle": [
+          {
+            "cycle": 4,
+            "questions": 384,
+            "score": 0.6165866861502466
+          }
+        ],
+        "by_family": {
+          "buried_constraint": {
+            "questions": 48,
+            "counted": 42,
+            "score": 0.6190476190476191
+          },
+          "decision_override": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.6458333333333334
+          },
+          "entity_confusion": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.6875
+          },
+          "reference_resolution": {
+            "questions": 48,
+            "counted": 46,
+            "score": 0.34782608695652173
+          },
+          "numeric_precision": {
+            "questions": 48,
+            "counted": 40,
+            "score": 0.6
+          },
+          "conditional_scope": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.7763888888888889
+          },
+          "task_continuity": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.5
+          },
+          "provenance_authority": {
+            "questions": 48,
+            "counted": 41,
+            "score": 0.7560975609756098
+          }
+        },
+        "by_state": {
+          "held": {
+            "questions": 134,
+            "correct": 104,
+            "recovery_rate": 0.7761194029850746
+          },
+          "missing": {
+            "questions": 189,
+            "correct": 95,
+            "recovery_rate": 0.5026455026455027
+          },
+          "misled": {
+            "questions": 37,
+            "correct": 14,
+            "recovery_rate": 0.3783783783783784
+          }
+        },
+        "without_state": 24
+      },
+      "search": {
+        "questions": 384,
+        "score": {
+          "point": 0.8120015420117322,
+          "low": 0.77609942242028,
+          "high": 0.8469212668808321
+        },
+        "stale_rate": {
+          "point": 0.1674641148325359,
+          "low": 0.1187214611872146,
+          "high": 0.21890547263681592,
+          "stale": 35,
+          "questions": 209
+        },
+        "trap_rate": {
+          "point": 0.0058823529411764705,
+          "low": 0.0,
+          "high": 0.01818181818181818,
+          "trapped": 1,
+          "questions": 170
+        },
+        "usable": {
+          "share": 1.0,
+          "usable": 384,
+          "questions": 384
+        },
+        "correct": 303,
+        "tokens_per_question": 6987.510416666667,
+        "usd_total": 6.079912,
+        "usd_per_question": 0.015833104166666667,
+        "usd_per_correct": 0.020065716171617162,
+        "by_cycle": [
+          {
+            "cycle": 4,
+            "questions": 384,
+            "score": 0.8120015420117322
+          }
+        ],
+        "by_family": {
+          "buried_constraint": {
+            "questions": 48,
+            "counted": 42,
+            "score": 0.7301587301587301
+          },
+          "decision_override": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8333333333333334
+          },
+          "entity_confusion": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.875
+          },
+          "reference_resolution": {
+            "questions": 48,
+            "counted": 46,
+            "score": 0.717391304347826
+          },
+          "numeric_precision": {
+            "questions": 48,
+            "counted": 40,
+            "score": 0.875
+          },
+          "conditional_scope": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8486111111111111
+          },
+          "task_continuity": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8915178571428571
+          },
+          "provenance_authority": {
+            "questions": 48,
+            "counted": 40,
+            "score": 0.725
+          }
+        },
+        "by_state": {
+          "held": {
+            "questions": 134,
+            "correct": 130,
+            "recovery_rate": 0.9701492537313433,
+            "searched": 36,
+            "search_rate": 0.26865671641791045,
+            "searches": 78,
+            "search_count": 0.582089552238806
+          },
+          "missing": {
+            "questions": 189,
+            "correct": 141,
+            "recovery_rate": 0.746031746031746,
+            "searched": 187,
+            "search_rate": 0.9894179894179894,
+            "searches": 430,
+            "search_count": 2.2751322751322753
+          },
+          "misled": {
+            "questions": 37,
+            "correct": 8,
+            "recovery_rate": 0.21621621621621623,
+            "searched": 28,
+            "search_rate": 0.7567567567567568,
+            "searches": 79,
+            "search_count": 2.135135135135135
+          }
+        },
+        "without_state": 24
+      },
+      "search-nudged": {
+        "questions": 384,
+        "score": {
+          "point": 0.796904542293676,
+          "low": 0.7586284103143528,
+          "high": 0.8376941349052541
+        },
+        "stale_rate": {
+          "point": 0.16267942583732056,
+          "low": 0.11940298507462686,
+          "high": 0.2112676056338028,
+          "stale": 34,
+          "questions": 209
+        },
+        "trap_rate": {
+          "point": 0.023529411764705882,
+          "low": 0.005847953216374269,
+          "high": 0.047619047619047616,
+          "trapped": 4,
+          "questions": 170
+        },
+        "usable": {
+          "share": 1.0,
+          "usable": 384,
+          "questions": 384
+        },
+        "correct": 298,
+        "tokens_per_question": 8711.34375,
+        "usd_total": 7.57836,
+        "usd_per_question": 0.0197353125,
+        "usd_per_correct": 0.025430738255033558,
+        "by_cycle": [
+          {
+            "cycle": 4,
+            "questions": 384,
+            "score": 0.796904542293676
+          }
+        ],
+        "by_family": {
+          "buried_constraint": {
+            "questions": 48,
+            "counted": 42,
+            "score": 0.6607142857142857
+          },
+          "decision_override": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8125
+          },
+          "entity_confusion": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8125
+          },
+          "reference_resolution": {
+            "questions": 48,
+            "counted": 46,
+            "score": 0.7608695652173914
+          },
+          "numeric_precision": {
+            "questions": 48,
+            "counted": 40,
+            "score": 0.8
+          },
+          "conditional_scope": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.8756944444444444
+          },
+          "task_continuity": {
+            "questions": 48,
+            "counted": 48,
+            "score": 0.872470238095238
+          },
+          "provenance_authority": {
+            "questions": 48,
+            "counted": 41,
+            "score": 0.7804878048780488
+          }
+        },
+        "by_state": {
+          "held": {
+            "questions": 134,
+            "correct": 125,
+            "recovery_rate": 0.9328358208955224,
+            "searched": 118,
+            "search_rate": 0.8805970149253731,
+            "searches": 258,
+            "search_count": 1.9253731343283582
+          },
+          "missing": {
+            "questions": 189,
+            "correct": 140,
+            "recovery_rate": 0.7407407407407407,
+            "searched": 188,
+            "search_rate": 0.9947089947089947,
+            "searches": 490,
+            "search_count": 2.5925925925925926
+          },
+          "misled": {
+            "questions": 37,
+            "correct": 10,
+            "recovery_rate": 0.2702702702702703,
+            "searched": 33,
+            "search_rate": 0.8918918918918919,
+            "searches": 95,
+            "search_count": 2.5675675675675675
+          }
+        },
+        "without_state": 24
+      }
+    },
+    "differences": [
+      {
+        "a": "summary-big",
+        "b": "summary",
+        "score": {
+          "point": 0.19188303618769884,
+          "low": 0.13445121951219513,
+          "high": 0.25115433795085534
+        },
+        "stale_rate": {
+          "point": 0.07177033492822966,
+          "low": 0.02347417840375586,
+          "high": 0.11764705882352941
+        },
+        "trap_rate": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        }
+      },
+      {
+        "a": "search",
+        "b": "summary",
+        "score": {
+          "point": 0.38729789204918447,
+          "low": 0.3413262694512695,
+          "high": 0.4276453923544577
+        },
+        "stale_rate": {
+          "point": 0.06698564593301436,
+          "low": 0.017621145374449337,
+          "high": 0.11607142857142858
+        },
+        "trap_rate": {
+          "point": 0.0058823529411764705,
+          "low": 0.0,
+          "high": 0.01818181818181818
+        }
+      },
+      {
+        "a": "search",
+        "b": "summary-big",
+        "score": {
+          "point": 0.19541485586148563,
+          "low": 0.13378608723004937,
+          "high": 0.25268462703149075
+        },
+        "stale_rate": {
+          "point": -0.004784688995215311,
+          "low": -0.06310679611650485,
+          "high": 0.053571428571428575
+        },
+        "trap_rate": {
+          "point": 0.0058823529411764705,
+          "low": 0.0,
+          "high": 0.01818181818181818
+        }
+      },
+      {
+        "a": "search-nudged",
+        "b": "summary",
+        "score": {
+          "point": 0.3722008923311283,
+          "low": 0.3235990952644916,
+          "high": 0.41440110086262166
+        },
+        "stale_rate": {
+          "point": 0.06220095693779904,
+          "low": 0.009478672985782005,
+          "high": 0.11004784688995216
+        },
+        "trap_rate": {
+          "point": 0.023529411764705882,
+          "low": 0.005847953216374269,
+          "high": 0.047619047619047616
+        }
+      },
+      {
+        "a": "search-nudged",
+        "b": "summary-big",
+        "score": {
+          "point": 0.18031785614342943,
+          "low": 0.11486142772711916,
+          "high": 0.24364332057393234
+        },
+        "stale_rate": {
+          "point": -0.009569377990430622,
+          "low": -0.0594059405940594,
+          "high": 0.040816326530612235
+        },
+        "trap_rate": {
+          "point": 0.023529411764705882,
+          "low": 0.005847953216374269,
+          "high": 0.047619047619047616
+        }
+      },
+      {
+        "a": "search-nudged",
+        "b": "search",
+        "score": {
+          "point": -0.015096999718056187,
+          "low": -0.04295548425749285,
+          "high": 0.014714996422313442
+        },
+        "stale_rate": {
+          "point": -0.004784688995215311,
+          "low": -0.04639175257731959,
+          "high": 0.03482587064676618
+        },
+        "trap_rate": {
+          "point": 0.01764705882352941,
+          "low": -0.006134969325153375,
+          "high": 0.04375
+        }
+      }
+    ]
+  },
+  "shared_questions": {
+    "summary": {
+      "questions": 384,
+      "main": {
+        "score": 0.4164900901483782,
+        "search_rate": null
+      },
+      "second_model": {
+        "score": 0.4247036499625478,
+        "search_rate": null
+      }
+    },
+    "summary-big": {
+      "questions": 384,
+      "main": {
+        "score": 0.5611353735334713,
+        "search_rate": null
+      },
+      "second_model": {
+        "score": 0.6165866861502466,
+        "search_rate": null
+      }
+    },
+    "search": {
+      "questions": 384,
+      "main": {
+        "score": 0.7209267469470114,
+        "search_rate": 0.6041666666666666
+      },
+      "second_model": {
+        "score": 0.8120015420117322,
+        "search_rate": 0.7135416666666666
+      }
+    },
+    "search-nudged": {
+      "questions": 384,
+      "main": {
+        "score": 0.7672856411696881,
+        "search_rate": 1.0
+      },
+      "second_model": {
+        "score": 0.796904542293676,
+        "search_rate": 0.9453125
+      }
+    }
+  }
 }
