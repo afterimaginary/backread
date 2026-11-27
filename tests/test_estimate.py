@@ -93,10 +93,11 @@ def test_search_arms_resend_the_prompt_once_per_search() -> None:
     assert nudged.input == per_question * questions
 
 
-def test_ceiling_writes_once_per_case_and_cycle_and_reads_after() -> None:
+def test_ceiling_writes_once_per_answer_schema_and_reads_after() -> None:
+    # Each case and cycle asks two string questions and one list question: two cached prefixes.
     ceiling = run_estimate(["ceiling"], FixedCounter(per_char=0.25)).by_arm["ceiling"].estimate
     assert ceiling.cache_write > 0
-    assert ceiling.cache_read == pytest.approx(ceiling.cache_write * (QUESTIONS_PER_CYCLE - 1))
+    assert ceiling.cache_read == pytest.approx(ceiling.cache_write / 2)
     assert ceiling.input == 1_000 * GROUPS * QUESTIONS_PER_CYCLE
 
 

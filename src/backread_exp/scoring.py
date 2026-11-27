@@ -50,3 +50,13 @@ def score(probe: Probe, raw: object) -> ProbeResult:
     `answered=False`. The result records whether the answer was stale, a trap or an abstention.
     """
     return score_probe(probe, raw)
+
+
+def schema_key(fmt: ProbeFormat) -> str:
+    """The answer schema a question of this format is sent (CompactBench's `answer_schema`), named.
+
+    The API caches the answer schema as part of the prompt, ahead of the messages, so questions
+    share a cached prefix only when they share a schema: a string for a choose-one question or a
+    single value, a list of strings otherwise.
+    """
+    return "string" if fmt in (ProbeFormat.SINGLE, ProbeFormat.VALUE) else "list"

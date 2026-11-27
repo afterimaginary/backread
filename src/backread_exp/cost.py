@@ -839,8 +839,9 @@ class Assumptions:
     searches_nudged: int = 2
     """Tool rounds per question in `search-nudged`. Measured 1.75: about four tool calls a
     question, often several in one reply, the fourth refused at the 3-search cap."""
-    questions_per_cache_prefix: int = 19
-    """`ceiling` questions sharing one cached conversation: the first writes it, the rest read."""
+    questions_per_cache_prefix: int = 9
+    """`ceiling` questions sharing one cached prefix, a case, cycle and answer schema (9.4 in the
+    main set): the first writes it, the rest read."""
 
     def searches_in(self, arm: str) -> int:
         return {"search": self.searches, "search-nudged": self.searches_nudged}.get(arm, 0)

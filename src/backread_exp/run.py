@@ -17,9 +17,11 @@ How a run goes (`python -m backread_exp run`, in `backread_exp.__main__`):
   current harness hash (`backread_exp.gates`), so the full run can't start before a pilot passed
   on the same code and prompts.
 - **Concurrency.** At most `concurrency` questions are in flight.
-- **Caching.** In `ceiling`, the first remaining question of each case and cycle finishes before
-  the rest of them start, so it writes the cached conversation and the rest read it. The rest
-  then go ahead of everything else waiting, so they start well inside the cache's 5 minutes.
+- **Caching.** In `ceiling`, questions share a cached prefix within a case, cycle and answer
+  schema (`scoring.schema_key`): the API caches the schema with the prompt. The first remaining
+  question of each finishes before the rest of them start, so it writes the cached conversation
+  and the rest read it. The rest then go ahead of everything else waiting, so they start well
+  inside the cache's 5 minutes.
 - **Resuming.** Running again with the same run id skips every question that already has a
   trace, so an interrupted run picks up where it stopped and never writes a trace twice. It
   refuses if `run.json` names a different model, effort, question set or harness, or if another
@@ -48,6 +50,7 @@ from backread_exp.gates import gates_passed
 from backread_exp.model import Effort, Model
 from backread_exp.reader import Price, Prompt, Slot, answer_question
 from backread_exp.sample import Entry, QuestionSet
+from backread_exp.scoring import schema_key
 from backread_exp.trace import QuestionId, Trace, TraceWriter
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -62,7 +65,7 @@ ESTIMATE = "estimate.json"
 LOCK = "run.lock"
 
 CACHED_ARMS: frozenset[Arm] = frozenset({"ceiling"})
-"""Arms whose questions for one case and cycle share a cached prefix."""
+"""Arms whose questions for one case, cycle and answer schema share a cached prefix."""
 
 
 class RunError(Exception):
@@ -238,15 +241,16 @@ def execute(
         raise ValueError("the grid lists a question twice")
     prompts = _Prompts(cases, memories)
 
-    # A cached group's first question runs alone; the rest wait for it, then jump the queue.
-    followers: dict[tuple[Arm, str, int], list[GridItem]] = {}
+    # A cached prefix's first question runs alone; the rest wait for it, then jump the queue.
+    prefixes = {item: cache_prefix(cases, item) for item in todo if item.arm in CACHED_ARMS}
+    followers: dict[CachePrefix, list[GridItem]] = {}
     queue = _Queue()
     for item in todo:
-        if item.arm in CACHED_ARMS:
-            if item.group in followers:
-                followers[item.group].append(item)
+        if item in prefixes:
+            if prefixes[item] in followers:
+                followers[prefixes[item]].append(item)
                 continue
-            followers[item.group] = []
+            followers[prefixes[item]] = []
         queue.put(_LATER, item)
 
     traces: list[Trace] = []
@@ -268,7 +272,7 @@ def execute(
             traces.append(trace)
             spent += trace.usd
             report = Progress(len(traces), len(todo), spent)
-            waiting = followers.pop(item.group, []) if item.arm in CACHED_ARMS else []
+            waiting = followers.pop(prefixes[item], []) if item in prefixes else []
         for follower in waiting:
             queue.put(_NEXT, follower)
         if progress is not None:
@@ -276,6 +280,14 @@ def execute(
 
     _work(queue, answer, concurrency, on_error)
     return traces
+
+
+type CachePrefix = tuple[Arm, str, int, str]
+"""Arm, case, cycle and answer schema: the questions that share one cached prefix."""
+
+
+def cache_prefix(cases: Mapping[str, Case], item: GridItem) -> CachePrefix:
+    return (*item.group, schema_key(question_for(cases, item).format))
 
 
 _NEXT, _LATER = 0, 1

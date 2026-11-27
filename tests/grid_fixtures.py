@@ -29,7 +29,7 @@ def probe(key: str, fmt: ProbeFormat = ProbeFormat.SINGLE) -> Probe:
 
 def case(case_id: str, filler: int = 1) -> Case:
     """A case with two cycles of a few turns each, and three questions after each cycle."""
-    formats = (ProbeFormat.SINGLE, ProbeFormat.LIST, ProbeFormat.VALUE)
+    formats = (ProbeFormat.LIST, ProbeFormat.SINGLE, ProbeFormat.VALUE)  # a list question first
     return Case(
         case_id=case_id,
         seed=1,

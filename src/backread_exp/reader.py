@@ -47,6 +47,7 @@ CONTEXT_BLOCK = (
 
 QUESTION_ID = "Q1"
 
+
 QUESTION_BLOCK = (
     "Answer this question:\n\n{question}\n\n"
     'Reply with ONLY a JSON object of the form {{"Q1": <your answer>}}.'
