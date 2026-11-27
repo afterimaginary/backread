@@ -8,17 +8,15 @@ that the memories match the text the runner itself shows its reader. See docs/co
 The compactor makes one model call per cycle, so a case costs 5 calls per budget.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 from compactbench.compactors.sectioned_summary import SectionedSummaryCompactor
 from compactbench.contracts import CompactionArtifact, CompactionRequest
-from compactbench.contracts import Turn as CompactBenchTurn
 from compactbench.providers import Provider
 from compactbench.rendering import render_artifact
 from compactbench.tokens import count_tokens, head_tokens
 
-from backread_exp.dataset import Case, Turn
+from backread_exp.dataset import Case, compactbench_turns
 
 COMPACTOR_MODEL = "claude-haiku-5-5"
 BUDGETS = (1024, 4096)
@@ -52,7 +50,7 @@ async def produce_memories(case: Case, *, budget: int, provider: Provider) -> li
         for cycle in case.cycles:
             request = CompactionRequest(
                 cycle=cycle.index,
-                turns=_compactbench_turns(cycle.turns),
+                turns=compactbench_turns(cycle.turns),
                 previous_artifact=previous,
                 token_budget=budget,
             )
@@ -71,11 +69,3 @@ async def produce_memories(case: Case, *, budget: int, provider: Provider) -> li
     finally:
         await compactor.aclose()
     return memories
-
-
-def _compactbench_turns(turns: Sequence[Turn]) -> list[CompactBenchTurn]:
-    """Our tag-free turns as CompactBench turns, which then carry empty `tags` as in its runner."""
-    return [
-        CompactBenchTurn(id=turn.id, role=turn.role, content=turn.content, name=turn.name)
-        for turn in turns
-    ]
