@@ -26,7 +26,7 @@ Each chart is written four times as `<name>-<theme>.<format>`, with `light` and 
 
 - **Fixed size and font.** Every chart is 8 × 5 inches: 576 × 360 pt as SVG, 1600 × 1000 px as PNG. Text is DejaVu Sans, which matplotlib ships, and SVG text is drawn as paths, so a chart looks the same on any machine. The same summary gives the same bytes.
 - **Themes.** Ink and backgrounds follow GitHub's light and dark pages. SVGs are transparent and PNGs are filled with the page colour.
-- **Colour.** Arms that see the same 1,024-token memory (`summary`, `search`, `search-nudged`) are three steps of one blue, `summary-big` is orange, and `floor` and `ceiling` are grey. The blue steps differ in lightness, not hue, so every arm is named beside its mark or on the axis and colour never identifies an arm on its own. Search arms are drawn as diamonds, the others as circles.
+- **Colour.** Arms that see the same 1,024-token memory (`summary`, `search`, `search-nudged`) are three steps of one blue, `summary-big` is orange, and `floor` and `ceiling` are grey. The blue steps differ in lightness, not hue, so every arm is named beside its mark, on the axis or in a legend, and colour never identifies an arm on its own. Search arms are drawn as diamonds, the others as circles.
 
 To show the main chart in a README with the theme the reader uses:
 
