@@ -52,7 +52,7 @@ from backread_exp.trace import Trace, read_traces
 PILOT_MODEL = "claude-haiku-5-5"
 PILOT_EFFORT = "high"
 PILOT_CASES = 3
-ESTIMATE_FILE = "pilot-estimate.json"
+PILOT_ESTIMATE_FILE = "pilot-estimate.json"
 """The estimate a run was last started with at pilot size, which the cost gate reads."""
 RUN_INFO_FILE = "run.json"
 """`run.RUN_INFO`, repeated because `run` imports this module."""
@@ -268,7 +268,7 @@ def check_harness(run_dirs: Sequence[Path], harness: str) -> None:
 
 def save_pilot_estimate(run_dir: Path, estimate: Mapping[str, Any]) -> None:
     """Save the estimate a pilot-sized run was started with, for the cost gate to read."""
-    path = run_dir / ESTIMATE_FILE
+    path = run_dir / PILOT_ESTIMATE_FILE
     partial = path.with_name(path.name + ".partial")
     partial.write_text(json.dumps(dict(estimate), indent=2, ensure_ascii=False) + "\n", "utf-8")
     partial.replace(path)
@@ -278,7 +278,7 @@ def saved_estimate(run_dirs: Sequence[Path]) -> float:
     """The estimate printed before the pilot started: each run directory's `total_usd`, summed."""
     total = 0.0
     for run_dir in run_dirs:
-        path = run_dir / ESTIMATE_FILE
+        path = run_dir / PILOT_ESTIMATE_FILE
         if not path.exists():
             raise FileNotFoundError(f"{path} is missing; pass --estimate-usd")
         total += float(json.loads(path.read_text(encoding="utf-8"))["total_usd"])
@@ -297,7 +297,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m backread_exp.gates", description=__doc__)
     parser.add_argument("--pilot", nargs="+", type=Path, required=True, help="pilot run dirs")
     parser.add_argument(
-        "--estimate-usd", type=float, help=f"overrides the run directories' {ESTIMATE_FILE}"
+        "--estimate-usd", type=float, help=f"overrides the run directories' {PILOT_ESTIMATE_FILE}"
     )
     parser.add_argument("--out", type=Path, default=Path("results/pilot-gates.json"))
     args = parser.parse_args(argv)
