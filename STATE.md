@@ -17,6 +17,7 @@ Repository set up: the `backread` tool package and the `backread_exp` experiment
 
 ## Recently Done
 
+- Scoring wrapper over CompactBench 0.3.0's scorer, pinned exactly (#4)
 - Package layout, dependency groups and Make targets (#2)
 - Repository setup
 

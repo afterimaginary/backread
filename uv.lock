@@ -89,7 +89,7 @@ dev = [
 ]
 experiment = [
     { name = "anthropic", specifier = ">=2.14.0" },
-    { name = "compactbench", specifier = ">=0.3.0" },
+    { name = "compactbench", specifier = "==0.3.0" },
     { name = "matplotlib", specifier = ">=3.11.2" },
 ]
 
