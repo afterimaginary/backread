@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Seeded case order and both question sets, committed as `data/question-sets.csv` (#10)
 - The six arms, with snapshot tests of each arm's exact prompt and a memory store over `data/memories/` (#13)
 - Reader loop: searches capped at 3, one retry, scored and traced (#12)
 - [PLAN.md](PLAN.md) with the frozen hypotheses, prompts, seeds and pilot gates, and the CI check that keeps it frozen (#6)
