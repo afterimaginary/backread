@@ -4,14 +4,14 @@
 
 ## Where We Are
 
-The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. Still to come: `REPORT.md`, with `make report` filling its generated blocks, the hook's final sentence once the report names the best search arm, and the README.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. Still to come: the report's prose and gallery picks, the hook's final sentence once the report names the best search arm, and the README.
 
 ## Features
 
 - [x] Load a CompactBench case and score one question (Milestone 0)
 - [x] All six arms run end to end against a fake model (Milestone 1)
 - [x] Pilot run on 3 cases (Milestone 2)
-- [ ] Full run and `REPORT.md` (Milestone 3): both runs are done; `REPORT.md` remains
+- [ ] Full run and `REPORT.md` (Milestone 3): both runs are done and `make report` fills `REPORT.md`'s generated blocks; the prose and gallery picks remain
 - [ ] `backread` command and Claude Code plugin (Milestone 4): both built; the hook's sentence waits for the report
 - [ ] README with the finding and the chart (Milestone 5)
 
@@ -55,7 +55,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. `REPORT.md`, with `make report` filling its generated blocks and a CI check that they're current (#25, #27), and the five gallery picks (#26)
+1. `REPORT.md`'s prose around the generated blocks (#27), and the five gallery picks (#26)
 2. Set the hook's sentence from the search arm the report names (#32)
 3. README with the finding and the chart (#34), then the pre-publication check (#35)
 
