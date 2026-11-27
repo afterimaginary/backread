@@ -18,6 +18,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 ## Recently Done
 
 - The PLAN.md freeze check fails closed: a missing or moved `plan-frozen` tag fails it (#46)
+- The main chart and six supporting charts from `summary.json`, SVG and PNG, light and dark ([charts](docs/charts.md)) (#17)
 - Grid runner with bounded concurrency, resume, ordered `ceiling` caching and the pilot-gates check, plus `make estimate` (#15)
 - `memories` command: saves each memory with its tokens, usage and artifact, skips saved ones, estimates for free and pays only through the spend guard (#14)
 - Metrics, hypothesis verdicts and the five pilot gates computed from traces, writing `results/summary.json`, `results/tables.md` and `results/pilot-gates.json` ([metrics](docs/metrics.md)) (#16)
