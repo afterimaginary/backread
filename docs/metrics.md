@@ -9,7 +9,7 @@ The definitions are [PLAN.md](../PLAN.md)'s; this page says how they are read fr
 
 ## Commands
 
-`make report` runs the analysis and then the charts over the runs in `results/runs/`, found by run id (see `backread_exp.report`). Either module also runs on its own:
+`make report` runs the analysis and then the charts over the runs in `results/runs/`, found by run id (see `backread_exp.report`), and rewrites `REPORT.md`'s generated blocks from the result. The flip rate sits next to every result that depends on summary state: hypothesis 2's verdict and recovery by state. Either module also runs on its own:
 
 ```sh
 uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR...] [--second-model RUN_DIR...] [--out results]

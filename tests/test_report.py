@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from analysis_fixtures import trace
 
-from backread_exp import cli
+from backread_exp import analyze, cli
 from backread_exp.report import report
 from backread_exp.run import RUN_INFO, RunError
 from backread_exp.runs import find_runs
@@ -86,3 +86,14 @@ def test_offline_refuses_more_cases_than_a_pilot(
     assert cli.main(["offline", "--cases", "4", "--out", str(tmp_path / "out")]) == 2
     assert "at most 3 cases" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+def test_a_bad_ledger_is_refused_by_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(analyze, "manifest_case_order", lambda: ["c1"])
+    make_run(tmp_path, "main-fake")
+    ledger = tmp_path / "ledger.jsonl"
+    ledger.write_text("{not json\n")
+    document = tmp_path / "REPORT.md"
+    document.write_text("# Report\n")
+    with pytest.raises(RunError, match=r"ledger\.jsonl:1 is not a ledger entry"):
+        report(tmp_path, tmp_path / "out", document, ledger)
