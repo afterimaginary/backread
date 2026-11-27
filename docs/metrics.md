@@ -72,7 +72,7 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 | `floor` | `floor` scores at most 0.10 | `score`, `max` |
 | `ceiling` | `ceiling` scores at least 0.88, every family at least 0.70 | `score`, `min`, `family_scores`, `family_min` |
 | `usable` | Every one of the six arms has at least 95% usable answers; an arm with no traces fails | `by_arm` counts, `min_share` |
-| `caching` | Within each case and cycle, `ceiling` questions taken in the order they started, every request but the very first (retries included) reports `cache_read_input_tokens` above zero | `requests_checked`, `without_cache_read` |
+| `caching` | Within each case, cycle and answer schema (each schema is its own cached prefix), `ceiling` questions taken in the order they started, every request but the very first (retries included) reports `cache_read_input_tokens` above zero | `requests_checked`, `without_cache_read` |
 | `cost` | The sum of the pilot traces' `usd` is between the estimate ÷ 1.5 and the estimate × 1.5, inclusive | `estimate_usd`, `measured_usd`, `low_usd`, `high_usd` |
 
 **Harness hash.** `gates.harness_hash()` is the SHA-256 of the files that decide what a reader is sent and how its answer is scored and saved, listed in `gates.HARNESS_FILES`: the arms (which hold the prompts), memory production, the reader loop, the model client, search, the runner, the dataset loader, the question sets and their manifest, scoring and traces. Changing analysis, costing or charts leaves it unchanged. `gates.gates_passed(path, harness_hash())` is what the runner checks before running more than the pilot.

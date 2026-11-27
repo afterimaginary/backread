@@ -12,10 +12,12 @@ from typing import Any
 import pytest
 from anthropic.types import MessageParam, ToolChoiceParam, ToolParam
 from grid_fixtures import CASES, Memories, entries
+from spend_fixtures import frozen_repo
 
 import backread_exp.grid as cli
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.cli import main
+from backread_exp.cost import Ledger, SpendGuard
 from backread_exp.estimate import CharCounter
 from backread_exp.gates import harness_hash
 from backread_exp.model import AnsweringFake, Effort, Reply, Usage
@@ -31,6 +33,7 @@ from backread_exp.run import (
     open_run,
     write_estimate,
 )
+from backread_exp.scoring import ProbeFormat, schema_key
 from backread_exp.trace import Trace, TraceWriter, read_traces
 
 
@@ -98,11 +101,20 @@ def test_search_arms_search_and_the_rest_do_not(tmp_path: Path) -> None:
         assert searched == (trace.arm in ("search", "search-nudged"))
 
 
-def test_ceiling_writes_the_cache_once_per_case_and_cycle(tmp_path: Path) -> None:
+def prefixes(traces: Sequence[Trace]) -> set[tuple[str, int, str]]:
+    """The cached prefixes `ceiling` traces need: one per case, cycle and answer schema."""
+    return {
+        (t.case_id, t.cycle, schema_key(ProbeFormat(t.result.format)))
+        for t in traces
+        if t.arm == "ceiling"
+    }
+
+
+def test_ceiling_writes_the_cache_once_per_case_cycle_and_answer_schema(tmp_path: Path) -> None:
     ceiling = [t for t in run(ITEMS, tmp_path, concurrency=8) if t.arm == "ceiling"]
     groups = {(t.case_id, t.cycle) for t in ceiling}
     writes = [t for t in ceiling if t.usage.cache_write]
-    assert len(writes) == len(groups)
+    assert len(writes) == len(prefixes(ceiling)) == 2 * len(groups)
     assert all(t.usage.cache_read for t in ceiling if not t.usage.cache_write)
 
 
@@ -130,6 +142,7 @@ class Timeline:
         output_schema: Mapping[str, Any] | None = None,
     ) -> Reply:
         context, question = (json.dumps(m["content"], default=str) for m in messages[:2])
+        context += json.dumps(output_schema, sort_keys=True)  # each schema is its own prefix
         with self._lock:
             self.events.append(("start", context, question))
             self.in_flight += 1
@@ -155,12 +168,14 @@ def test_ceiling_starts_the_rest_only_after_the_first_question_finishes(tmp_path
     model = Timeline()
     run(items, tmp_path, model=model, concurrency=6)
     ceiling = [(kind, c, q) for kind, c, q in model.events if "Staging port is" in c]
-    for context in {c for _, c, _ in ceiling}:
-        events = [(kind, q) for kind, c, q in ceiling if c == context]
+    sizes: list[int] = []
+    for prefix in {c for _, c, _ in ceiling}:  # a case, cycle and answer schema
+        events = [(kind, q) for kind, c, q in ceiling if c == prefix]
         first_question = events[0][1]
         first_end = events.index(("end", first_question))
         assert all(kind == "end" or q == first_question for kind, q in events[: first_end + 1])
-        assert len(events) == 2 * 3
+        sizes.append(len(events) // 2)
+    assert sorted(set(sizes)) == [1, 2]  # one list question and two string ones per cycle
 
 
 def test_concurrency_is_bounded(tmp_path: Path) -> None:
@@ -213,8 +228,7 @@ def test_a_resumed_ceiling_group_writes_the_cache_again(tmp_path: Path) -> None:
     with pytest.raises(ConnectionError):
         run(items, tmp_path, model=FailsAfter(1), concurrency=1)
     resumed = run(items, tmp_path)
-    groups = {(t.case_id, t.cycle) for t in resumed}
-    assert len([t for t in resumed if t.usage.cache_write]) == len(groups)
+    assert len([t for t in resumed if t.usage.cache_write]) == len(prefixes(resumed))
 
 
 # The run directory.
@@ -395,6 +409,78 @@ def test_a_wider_resume_estimates_the_whole_run_and_what_is_left(
     estimate = json.loads((tmp_path / "main-fake" / "estimate.json").read_text())
     assert estimate["questions"] == len(entries())
     assert any(line.startswith(f"Still to run: {len(entries()) // 2} questions") for line in said)
+
+
+class FailsWhileAnotherAsks:
+    """A paid model whose first call fails while a second question waits on its first call.
+
+    The second call returns only once the run's guard has stopped, or after a timeout, so the
+    second question's follow-up call shows whether the error stopped further paid calls.
+    """
+
+    name = "claude-haiku-5-5"
+    max_tokens = 1_000
+
+    def __init__(self, stopped: threading.Event) -> None:
+        self.calls = 0
+        self._stopped = stopped
+        self._both_asking = threading.Barrier(2, timeout=5)
+        self._inner = AnsweringFake(self.name)
+        self._lock = threading.Lock()
+
+    def complete(self, *args: Any, **kwargs: Any) -> Reply:
+        with self._lock:
+            self.calls += 1
+            call = self.calls
+        if call <= 2:
+            self._both_asking.wait()
+        if call == 1:
+            raise ConnectionError("the network went away")
+        if call == 2:
+            self._stopped.wait(timeout=5)
+        return self._inner.complete(*args, **kwargs)
+
+
+def test_an_error_in_a_paid_run_stops_every_further_paid_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synthetic_data(monkeypatch)
+    repo = frozen_repo(tmp_path, monkeypatch)
+    stopped = threading.Event()
+
+    class Guard(SpendGuard):
+        def stop(self, reason: str) -> None:
+            super().stop(reason)
+            stopped.set()
+
+    def guard(run_id: str, *, max_usd: float) -> Guard:
+        return Guard(run_id, max_usd=max_usd, repo=repo)
+
+    def chars(model: str, say: object) -> CharCounter:
+        return CharCounter()
+
+    model = FailsWhileAnotherAsks(stopped)
+
+    def anthropic_model(name: str) -> FailsWhileAnotherAsks:
+        return model
+
+    def memory_files(root: Path) -> Memories:
+        return Memories()
+
+    monkeypatch.setattr(cli, "SpendGuard", guard)
+    monkeypatch.setattr(cli, "AnthropicModel", anthropic_model)
+    monkeypatch.setattr(cli, "MemoryFiles", memory_files)
+    monkeypatch.setattr(cli, "best_counter", chars)
+    args = run_args(tmp_path, "--cases", "1", "--max-usd", "1", "--concurrency", "2")
+    args[2:5] = ["search", "--model", model.name]
+
+    with pytest.raises(ConnectionError):
+        main(args)
+
+    assert model.calls == 2  # the second question's search never got its follow-up call
+    assert stopped.is_set()
+    assert len(Ledger(repo / "results" / "ledger.jsonl").entries()) == 2
+    assert list(read_traces(tmp_path / f"main-{model.name}")) == []
 
 
 def test_fake_runs_go_to_an_ignored_directory_by_default() -> None:

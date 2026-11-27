@@ -10,6 +10,7 @@ import io
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import anthropic
 import httpx2
@@ -22,13 +23,16 @@ from compactbench.scenarios import expand_suite, get_suite
 from backread_exp import cli, cost
 from backread_exp.arms import MemoryFiles
 from backread_exp.compact import COMPACTOR_MODEL
-from backread_exp.cost import Assumptions, Ledger
+from backread_exp.cost import REPO_ROOT, Ledger, spent
 from backread_exp.dataset import SUITE, Case, load_practice
 from backread_exp.memories import (
+    COMPACTOR_TOKENIZER_RATIO,
+    MEASURED_OUTPUT_TOKENS,
     command,
     estimate_memories,
     load_artifact,
     produce,
+    projected_prompt_tokens,
     todo,
 )
 from backread_exp.sample import ordered_cases
@@ -201,7 +205,7 @@ def test_estimate_counts_only_memories_still_to_make(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("budget", [1024, 4096])
-def test_estimate_is_compactbenchs_projection_in_haiku_tokens(budget: int) -> None:
+def test_estimate_reads_compactbenchs_prompts_and_writes_the_measured_output(budget: int) -> None:
     cases = load_practice()[:2]
     todos = [
         item for case in cases if (item := todo(case, budget, MemoryFiles(Path("/nonexistent"))))
@@ -218,11 +222,59 @@ def test_estimate_is_compactbenchs_projection_in_haiku_tokens(budget: int) -> No
         controls=False,
     ).compactor
 
-    ratio = Assumptions().tokenizer_ratio
     assert ours.requests == theirs.calls == 10
-    assert ours.input == pytest.approx(theirs.input_tokens * ratio)
-    assert ours.output == pytest.approx(theirs.output_tokens * ratio)
+    assert ours.input == pytest.approx(theirs.input_tokens * COMPACTOR_TOKENIZER_RATIO)
+    assert ours.output == 10 * MEASURED_OUTPUT_TOKENS[budget]
     assert ours.usd > 0
+
+
+PILOT_MEMORIES = REPO_ROOT / "data" / "memories"
+
+
+def pilot_records(budget: int) -> list[dict[str, Any]]:
+    """The saved memories of the pilot's 3 cases at `budget`, whatever later runs add."""
+    records: list[dict[str, Any]] = []
+    for case in ordered_cases(load_practice())[:3]:
+        paths = sorted((PILOT_MEMORIES / str(budget) / case.case_id).glob("*.json"))
+        assert len(paths) == len(case.cycles)
+        records += [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    return records
+
+
+@pytest.mark.parametrize("budget", [1024, 4096])
+def test_measured_output_is_the_pilots(budget: int) -> None:
+    outputs = [record["usage"]["output"] for record in pilot_records(budget)]
+    assert MEASURED_OUTPUT_TOKENS[budget] == round(sum(outputs) / len(outputs))
+
+
+def test_compactor_tokenizer_ratio_is_the_pilots() -> None:
+    """Billed input over projected input, over every pilot call at both budgets."""
+    cases = {case.case_id: case for case in load_practice()}
+    projected = billed = 0
+    for budget in (1024, 4096):
+        for record in pilot_records(budget):
+            case = cases[str(record["case_id"])]
+            projected += projected_prompt_tokens(case, int(record["cycle"]), budget)
+            billed += record["usage"]["input"]
+    assert round(billed / projected, 2) == COMPACTOR_TOKENIZER_RATIO
+
+
+@pytest.mark.parametrize("budget", [1024, 4096])
+def test_estimate_matches_what_the_pilot_spent(budget: int) -> None:
+    """Estimated from scratch, the pilot's 3 cases come within 10% of their ledger spend."""
+    nothing = MemoryFiles(Path("/nonexistent"))
+    todos = [
+        item
+        for case in ordered_cases(load_practice())[:3]
+        if (item := todo(case, budget, nothing)) is not None
+    ]
+    projected = estimate_memories(todos, budget)
+
+    ledger = Ledger(REPO_ROOT / "results" / "ledger.jsonl").entries()
+    actual = spent(ledger, f"memories-{budget}-3-cases")
+
+    assert actual > 0
+    assert projected.usd == pytest.approx(actual, rel=0.10)
 
 
 def test_paid_calls_go_through_the_spend_guard(

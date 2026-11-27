@@ -234,7 +234,9 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
             if progress.answered % PROGRESS_EVERY == 0 or progress.answered == progress.to_answer:
                 say(f"  {progress.answered:,}/{progress.to_answer:,} answered, ${progress.usd:.4f}")
 
-        def run_with(model: Model, price: Price) -> None:
+        def run_with(
+            model: Model, price: Price, on_error: Callable[[], None] = lambda: None
+        ) -> None:
             traces = execute(
                 todo,
                 run_id=run_id,
@@ -246,6 +248,7 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
                 price=price,
                 concurrency=args.concurrency,
                 progress=report,
+                on_error=on_error,
             )
             say(f"Done: {len(traces):,} questions, ${sum(t.usd for t in traces):.4f}.")
 
@@ -263,7 +266,11 @@ def run_command(args: argparse.Namespace, *, say: Say = print) -> None:
                     f"Warning: the estimate (${left.total.usd:.2f}) is above the ${room:.2f} left "
                     "under --max-usd, so the run will likely stop partway."
                 )
-            run_with(GuardedModel(AnthropicModel(spec.model), guard), cost_usd)
+            run_with(
+                GuardedModel(AnthropicModel(spec.model), guard),
+                cost_usd,
+                lambda: guard.stop("an earlier question in this run failed"),
+            )
 
 
 class PlaceholderMemories(MemoryFiles):

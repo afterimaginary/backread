@@ -9,8 +9,8 @@ measures it. Then:
 - arms without search send one request per question;
 - the search arms send one more per search, each resending the prompt, the earlier replies and
   the search results;
-- `ceiling` writes its cached conversation on the first question of each case and cycle and
-  reads it on the rest, as the runner orders them.
+- `ceiling` writes its cached conversation on the first question of each case, cycle and answer
+  schema and reads it on the rest, as the runner orders them.
 
 Each request is priced on its own (`cost.cost_usd`), so a prompt past Haiku's 100,000-token tier
 pays the higher rates. Any request whose prompt is over `LONG_PROMPT_TOKENS` is flagged. A memory
@@ -34,6 +34,7 @@ from backread_exp.dataset import Case
 from backread_exp.model import Effort
 from backread_exp.reader import QUESTION_ID, SEARCH_TOOL, SYSTEM, build_messages
 from backread_exp.run import GridItem, question_for
+from backread_exp.scoring import schema_key
 
 CHARS_PER_TOKEN = 2.25
 """Characters per reader token for `CharCounter`. Measured with the token-counting endpoint on
@@ -270,7 +271,8 @@ def estimate_run(
     questions: dict[str, int] = {}
     long_prompts: list[LongPrompt] = []
     for (arm, case_id, cycle), group, counted in zip(groups, groups.values(), counts, strict=True):
-        requests = _question_requests(arm, counted.whole, counted.cached, len(group), a)
+        writes = len({schema_key(question_for(cases, item).format) for item in group})
+        requests = _question_requests(arm, counted.whole, counted.cached, len(group), writes, a)
         by_arm.setdefault(arm, []).append(estimate(model, requests))
         questions[arm] = questions.get(arm, 0) + len(group)
         longest = max(r.input + r.cache_write + r.cache_read for r in requests)
@@ -288,18 +290,19 @@ def estimate_run(
 
 
 def _question_requests(
-    arm: Arm, whole: int, cached: int, questions: int, a: Assumptions
+    arm: Arm, whole: int, cached: int, questions: int, writes: int, a: Assumptions
 ) -> list[Tokens]:
     """Every request `questions` questions of one case and cycle are expected to send.
 
-    `whole` is the first request's prompt, `cached` the part of it under a cache marker.
+    `whole` is the first request's prompt, `cached` the part of it under a cache marker, and
+    `writes` how many answer schemas the questions use: each writes its own cached prefix.
     """
     output = a.output_per_request[arm]
     if cached:  # the first question writes the cache, the rest read it
         uncached = whole - cached
         first = Tokens(input=uncached, cache_write=cached, output=output)
         rest = Tokens(input=uncached, cache_read=cached, output=output)
-        return [first] + [rest] * (questions - 1)
+        return [first] * writes + [rest] * (questions - writes)
     loop = [
         Tokens(input=whole + turn * (output + a.search_result), output=output)
         for turn in range(a.searches_in(arm) + 1)

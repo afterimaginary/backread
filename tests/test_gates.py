@@ -185,6 +185,34 @@ def test_caching_gate_orders_questions_by_start_time() -> None:
     assert {miss["question_key"] for miss in gate["without_cache_read"]} == {"k000", "k001"}
 
 
+def as_list_question(t: Trace, cache_read: int) -> Trace:
+    return replace(
+        t,
+        result=t.result.model_copy(update={"format": "multi"}),
+        replies=[reply(cache_read=cache_read)],
+    )
+
+
+def test_caching_gate_lets_the_first_request_of_each_answer_schema_write() -> None:
+    # k002 and k004 (case c1) ask for a list: the first writes its own prefix, the second reads it.
+    def lists(t: Trace) -> Trace:
+        reads = {"k002": 0, "k004": 500}
+        return as_list_question(t, reads[t.question_key]) if t.question_key in reads else t
+
+    gate = check(with_ceiling_replies(lists))["gates"]["caching"]
+    assert gate["pass"] is True
+    assert gate["requests_checked"] == 17  # 20 requests, less the first of three prefixes
+
+
+def test_caching_gate_fails_a_second_write_of_one_answer_schema() -> None:
+    def lists(t: Trace) -> Trace:
+        return as_list_question(t, 0) if t.question_key in ("k002", "k004") else t
+
+    gate = check(with_ceiling_replies(lists))["gates"]["caching"]
+    assert gate["pass"] is False
+    assert [miss["question_key"] for miss in gate["without_cache_read"]] == ["k004"]
+
+
 @pytest.mark.parametrize(
     ("estimate", "passes"),
     [(6.0, True), (4.0, True), (9.0, True), (3.99, False), (9.01, False)],
