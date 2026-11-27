@@ -210,15 +210,25 @@ SPEND_PARTS = (
 """Ledger run id prefixes, in report order. Anything else is calibration or a check."""
 
 
+OTHER_SPEND = "Calibration and checks"
+
+
+def spend_parts(ledger: Sequence[LedgerEntry]) -> dict[str, list[LedgerEntry]]:
+    """The ledger's entries by part of the experiment, in report order, `OTHER_SPEND` last."""
+    parts: dict[str, list[LedgerEntry]] = {label: [] for _, label in SPEND_PARTS}
+    parts[OTHER_SPEND] = []
+    for entry in ledger:
+        label = next(
+            (lab for prefix, lab in SPEND_PARTS if entry.run_id.startswith(prefix)), OTHER_SPEND
+        )
+        parts[label].append(entry)
+    return parts
+
+
 def _spend(sources: Sources) -> list[str]:
     if not sources.ledger:
         return ["No paid calls recorded yet."]
-    other = "Calibration and checks"
-    parts: dict[str, list[LedgerEntry]] = {label: [] for _, label in SPEND_PARTS}
-    parts[other] = []
-    for entry in sources.ledger:
-        label = next((lab for prefix, lab in SPEND_PARTS if entry.run_id.startswith(prefix)), other)
-        parts[label].append(entry)
+    parts = spend_parts(sources.ledger)
     rows = [
         [label, f"{len(entries):,}", f"${sum(e.usd for e in entries):.2f}"]
         for label, entries in parts.items()
