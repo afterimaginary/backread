@@ -170,7 +170,7 @@ def test_regenerates_byte_identically() -> None:
     """Loading the suite needs tiktoken's file, so this runs under `make verify` only."""
     from backread_exp.dataset import load_practice
 
-    assert manifest_text(load_practice()) == MANIFEST.read_text(encoding="utf-8")
+    assert manifest_text(load_practice()).encode() == MANIFEST.read_bytes()
 
 
 def test_sizes(entries: list[Entry]) -> None:
