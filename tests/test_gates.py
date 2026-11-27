@@ -10,18 +10,28 @@ import pytest
 from analysis_fixtures import reply, trace
 
 from backread_exp import gates
-from backread_exp.analyze import ARMS, FAMILIES, make_run
-from backread_exp.gates import HARNESS_FILES, gates_passed, harness_hash, pilot_gates
+from backread_exp.analyze import ARMS, FAMILIES, QuestionKey, make_run
+from backread_exp.gates import (
+    HARNESS_FILES,
+    PILOT_MODEL,
+    gates_passed,
+    harness_hash,
+    pilot_gates,
+    saved_estimate,
+)
 from backread_exp.trace import Trace, TraceWriter
 
 ORDER = ["c1", "c2"]
 DO = "decision_override"
+PILOT_QUESTIONS: list[QuestionKey] = [(ORDER[i % 2], 0, f"k{i:03}") for i in range(20)]
 
 
-def arm_traces(arm: str, scores: list[tuple[str, float]], **changes: Any) -> list[Trace]:
-    """One trace per (family, score), alternating cases, all at cycle 0."""
+def arm_traces(arm: str, scores: list[tuple[str, float]], usd: float = 0.0) -> list[Trace]:
+    """One pilot-model trace per (family, score), alternating cases, all at cycle 0."""
     return [
-        trace(arm, ORDER[i % 2], 0, f"k{i:03}", family, value, started=i, **changes)
+        trace(
+            arm, ORDER[i % 2], 0, f"k{i:03}", family, value, started=i, usd=usd, model=PILOT_MODEL
+        )
         for i, (family, value) in enumerate(scores)
     ]
 
@@ -40,11 +50,14 @@ def ceiling_traces(scores: list[tuple[str, float]]) -> list[Trace]:
 
 
 def pilot(**arms: list[Trace]) -> list[Trace]:
-    """A passing pilot costing $6: 20 questions at $0.05 in each arm but `ceiling`, which has
-    16 (two per family) at $0.0625. Override arms by name."""
+    """A passing pilot costing $6: the same 20 questions at $0.05 in every arm. Override arms
+    by name."""
     base = {
         "floor": arm_traces("floor", [(DO, 0.0)] * 20, usd=0.05),
-        "ceiling": [replace(t, usd=0.0625) for t in ceiling_traces(every_family(2, 2))],
+        "ceiling": [
+            replace(t, usd=0.05)
+            for t in ceiling_traces([(FAMILIES[i % 8], 1.0) for i in range(20)])
+        ],
     }
     traces: list[Trace] = []
     for name in ARMS:
@@ -59,7 +72,7 @@ def pilot(**arms: list[Trace]) -> list[Trace]:
 
 
 def check(traces: list[Trace], estimate: float = 6.0) -> dict[str, Any]:
-    return pilot_gates(make_run(traces, ORDER), estimate, "hash")
+    return pilot_gates(make_run(traces, ORDER), estimate, "hash", PILOT_QUESTIONS)
 
 
 def test_a_good_pilot_passes() -> None:
@@ -71,6 +84,7 @@ def test_a_good_pilot_passes() -> None:
         "caching": True,
         "cost": True,
     }
+    assert result["pilot"]["pass"] is True
     assert result["pass"] is True
     assert result["harness_hash"] == "hash"
     assert result["cases"] == ["c1", "c2"]
@@ -138,8 +152,8 @@ def test_caching_gate_fails_on_a_later_request_without_cache_reads() -> None:
     assert gate["without_cache_read"] == [
         {"case_id": last.case_id, "cycle": 0, "question_key": last.question_key, "reply": 0}
     ]
-    # 16 ceiling questions in two cases: 16 requests, less the first of each case.
-    assert gate["requests_checked"] == 14
+    # 20 ceiling questions in two cases: 20 requests, less the first of each case.
+    assert gate["requests_checked"] == 18
 
 
 def test_caching_gate_checks_a_retry_of_the_first_question() -> None:
@@ -199,12 +213,59 @@ def test_command_writes_the_gates_file(tmp_path: Path, monkeypatch: pytest.Monke
         ref = writer.store_context("")
         for t in pilot():
             writer.write(replace(t, context_ref=ref))
-    monkeypatch.setattr(gates, "practice_case_order", lambda: ORDER)
+    (tmp_path / "pilot" / "estimate.json").write_text(json.dumps({"total_usd": 6.0}))
+    monkeypatch.setattr(gates, "manifest_case_order", lambda: ORDER)
+    monkeypatch.setattr(gates, "pilot_questions", lambda: PILOT_QUESTIONS)
     out = tmp_path / "results" / "pilot-gates.json"
-    gates.main(["--pilot", str(tmp_path / "pilot"), "--estimate-usd", "6", "--out", str(out)])
+    gates.main(["--pilot", str(tmp_path / "pilot"), "--out", str(out)])
     written = json.loads(out.read_text())
     assert written["pass"] is True
     assert written["harness_hash"] == harness_hash()
     assert gates_passed(out, harness_hash())
     assert not gates_passed(out, "another harness")
     assert not gates_passed(tmp_path / "missing.json", harness_hash())
+    # --estimate-usd overrides the saved estimate.
+    gates.main(["--pilot", str(tmp_path / "pilot"), "--estimate-usd", "3", "--out", str(out)])
+    assert not gates_passed(out, harness_hash())
+
+
+def test_saved_estimates_are_summed(tmp_path: Path) -> None:
+    for name, usd in (("a", 0.25), ("b", 0.5)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "estimate.json").write_text(json.dumps({"total_usd": usd}))
+    assert saved_estimate([tmp_path / "a", tmp_path / "b"]) == 0.75
+    with pytest.raises(FileNotFoundError):
+        saved_estimate([tmp_path])
+
+
+@pytest.mark.parametrize("estimate", [0.0, -1.0])
+def test_an_estimate_must_be_above_zero(estimate: float) -> None:
+    with pytest.raises(ValueError, match="above zero"):
+        check(pilot(), estimate)
+
+
+def test_the_run_must_be_the_pilot_model_and_effort() -> None:
+    result = check([replace(t, model="claude-sonnet-5-5") for t in pilot()])
+    assert result["pilot"]["pass"] is False
+    assert result["pass"] is False
+    result = check([replace(t, effort="medium") for t in pilot()])
+    assert result["pass"] is False
+
+
+def test_every_arm_must_cover_exactly_the_pilot_questions() -> None:
+    # An interrupted pilot: one search question never answered. Every gate still passes.
+    traces = [t for t in pilot() if (t.arm, t.question_key) != ("search", "k019")]
+    result = check(traces)
+    assert all(gate["pass"] for gate in result["gates"].values())
+    assert result["pilot"]["by_arm"]["search"] == {"missing": 1, "extra": 0}
+    assert result["pass"] is False
+    # A question outside the pilot's set.
+    extra = trace("floor", "c1", 4, "k999", DO, 0.0, model=PILOT_MODEL)
+    assert check([*pilot(), extra])["pilot"]["by_arm"]["floor"] == {"missing": 0, "extra": 1}
+
+
+def test_pilot_questions_are_the_main_set_for_the_first_three_cases() -> None:
+    questions = gates.pilot_questions()
+    cases = list(dict.fromkeys(case_id for case_id, _, _ in questions))
+    assert cases == gates.manifest_case_order()[:3]
+    assert {cycle for _, cycle, _ in questions} == {0, 4}

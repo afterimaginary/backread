@@ -11,18 +11,19 @@ The definitions are [PLAN.md](../PLAN.md)'s; this page says how they are read fr
 
 ```sh
 uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR...] [--second-model RUN_DIR...] [--out results]
-uv run python -m backread_exp.gates --pilot RUN_DIR... --estimate-usd 0.75 [--out results/pilot-gates.json]
+uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X] [--out results/pilot-gates.json]
 ```
 
-A run can span several run directories (for example the pilot's, when its traces count toward the main run). Its traces must share one reader model and effort, and no question may appear twice. Both commands generate the practice suite locally to get the case order, which needs tiktoken's cached tokenizer file but no network.
+A run can span several run directories (for example the pilot's, when its traces count toward the main run). Its traces must share one reader model and effort, and no question may appear twice. Both commands read the case order from the committed question-set manifest (`data/question-sets.csv`), so neither generates the suite or touches the network. The gates command takes the pilot's estimate from each run directory's `estimate.json` (`total_usd`, summed), which the runner writes once when a run starts; `--estimate-usd` overrides it.
 
 ## From a trace
 
 | Fact | Read as |
 | --- | --- |
 | Usable | The last reply's `stop_reason` is `end_turn` and the scorer marked the answer `answered` |
-| Correct | `result.score == 1` |
-| Searches | The number of tool calls, at most 3; calls past the third were refused and are not searches |
+| Score | `result.score`, except that an unusable answer scores 0 and is still counted |
+| Correct | Usable and scoring exactly 1 |
+| Searches | Tool calls whose result isn't the reader's search-limit message; calls past the third are refused with it and are not searches |
 | Tokens | `usage.input + usage.cache_write + usage.cache_read + usage.output` |
 | Dollars | `usd` |
 | Summary state | From the main run's `summary` trace for the same (case, cycle, question key): none for an abstention question (`expects_abstention`) or an unusable answer; else *held* if correct, *missing* if `abstained` or an empty list answer to a `multi` or `list` question, *misled* otherwise |
@@ -53,7 +54,8 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 | `tokens_per_question`, `usd_total`, `usd_per_question`, `usd_per_correct` | Cost; `usd_per_correct` is null with no correct answer |
 | `by_cycle` | Per cycle: `questions` and `score` |
 | `by_family` | Per family: `questions`, `counted` and `score` |
-| `by_state` | Per summary state: `questions`, `correct`, `recovery_rate`, and for the two search arms `searched`, `search_rate`, `searches`, `search_count`. `without_state` counts the arm's questions that have no state |
+| `by_state` | Per summary state: `questions`, `correct`, `recovery_rate`, and for the two search arms `searched`, `search_rate`, `searches`, `search_count` |
+| `without_state` | The arm's questions that have no summary state |
 
 `differences` lists every later arm minus every earlier one, in the order `floor`, `summary`, `summary-big`, `search`, `search-nudged`, `ceiling`: entries `a`, `b`, and an estimate each for `score`, `stale_rate` and `trap_rate`.
 
@@ -61,7 +63,7 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 
 ## `pilot-gates.json`
 
-`pass` (all five gates), `harness_hash`, the pilot's `model`, `effort`, `run_ids` and `cases`, and per gate its `pass` and numbers:
+`pass`, `harness_hash`, the pilot's `model`, `effort`, `run_ids` and `cases`, `pilot`, and per gate its `pass` and numbers. `pass` is true only if `pilot` passes and so do all five gates. `pilot` checks the run is the one PLAN.md describes: `claude-haiku-5-5` at effort `high`, and every arm on exactly the main set for the first 3 cases in case order (`by_arm` counts each arm's `missing` and `extra` questions). The estimate must be above zero.
 
 | Gate | Passes when | Numbers |
 | --- | --- | --- |
@@ -71,4 +73,4 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 | `caching` | Within each case and cycle, `ceiling` questions taken in the order they started, every request but the very first (retries included) reports `cache_read_input_tokens` above zero | `requests_checked`, `without_cache_read` |
 | `cost` | The sum of the pilot traces' `usd` is between the estimate ÷ 1.5 and the estimate × 1.5, inclusive | `estimate_usd`, `measured_usd`, `low_usd`, `high_usd` |
 
-**Harness hash.** `gates.harness_hash()` is the SHA-256 of the files that decide what a reader is sent and how its answer is scored and saved, listed in `gates.HARNESS_FILES`: the arms (which hold the prompts), the reader loop, the model client, search, the runner, the dataset loader, scoring and traces. Changing analysis, costing or charts leaves it unchanged. `gates.gates_passed(path, harness_hash())` is what the runner checks before running more than the pilot.
+**Harness hash.** `gates.harness_hash()` is the SHA-256 of the files that decide what a reader is sent and how its answer is scored and saved, listed in `gates.HARNESS_FILES`: the arms (which hold the prompts), memory production, the reader loop, the model client, search, the runner, the dataset loader, the question sets and their manifest, scoring and traces. Changing analysis, costing or charts leaves it unchanged. `gates.gates_passed(path, harness_hash())` is what the runner checks before running more than the pilot.

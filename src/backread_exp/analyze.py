@@ -27,7 +27,9 @@ from typing import Any, Literal
 
 from compactbench.scenarios import PUBLIC_FAMILIES
 
-from backread_exp.scoring import counted
+from backread_exp.reader import SEARCH_LIMIT
+from backread_exp.sample import read_manifest
+from backread_exp.scoring import ProbeResult, counted
 from backread_exp.trace import Trace, read_traces
 
 ARMS = ("floor", "summary", "summary-big", "search", "search-nudged", "ceiling")
@@ -37,9 +39,6 @@ SEARCH_ARMS = ("search", "search-nudged")
 
 FAMILIES: tuple[str, ...] = PUBLIC_FAMILIES
 """The eight families a score is balanced over."""
-
-MAX_SEARCHES = 3
-"""Searches per question. Later calls are refused, and a refused call is not a search."""
 
 BOOTSTRAP_SEED = 20261128
 BOOTSTRAP_RESAMPLES = 1000
@@ -126,14 +125,21 @@ def is_usable(trace: Trace) -> bool:
     )
 
 
+def scored(trace: Trace) -> ProbeResult:
+    """The scorer's result as it counts: an unusable answer scores 0, and is still counted."""
+    if is_usable(trace) or trace.result.score == 0.0:
+        return trace.result
+    return trace.result.model_copy(update={"score": 0.0})
+
+
 def is_correct(trace: Trace) -> bool:
-    """Answered correctly: a score of exactly 1. Partial credit doesn't count."""
-    return trace.result.score == 1.0
+    """Answered correctly: a usable answer scoring exactly 1. Partial credit doesn't count."""
+    return scored(trace).score == 1.0
 
 
 def searches(trace: Trace) -> int:
-    """Searches run. Calls past the limit are refused, and are not searches."""
-    return min(len(trace.tool_calls), MAX_SEARCHES)
+    """Searches run. Calls past the limit get the limit message instead, and are not searches."""
+    return sum(call.result != SEARCH_LIMIT for call in trace.tool_calls)
 
 
 def tokens(trace: Trace) -> int:
@@ -217,7 +223,7 @@ def _tally(traces: Iterable[Trace]) -> _Tally:
     family_counted = [0] * len(FAMILIES)
     stale = stale_pool = trapped = trap_pool = 0
     for trace in traces:
-        result = trace.result
+        result = scored(trace)
         index = FAMILIES.index(trace.family)
         for value in counted([result]):
             family_sum[index] += value
@@ -272,7 +278,7 @@ def family_scores(traces: Iterable[Trace]) -> dict[str, Fraction]:
     """
     values: dict[str, list[Fraction]] = {family: [] for family in FAMILIES}
     for trace in traces:
-        values[trace.family] += (Fraction(value) for value in counted([trace.result]))
+        values[trace.family] += (Fraction(value) for value in counted([scored(trace)]))
     return {
         family: sum(v, Fraction(0)) / len(v) if v else Fraction(0) for family, v in values.items()
     }
@@ -417,33 +423,31 @@ def _arm_summary(
         "by_family": {
             family: {
                 "questions": len(group),
-                "counted": len(counted(t.result for t in group)),
+                "counted": len(counted(scored(t) for t in group)),
                 "score": float(families[family]),
             }
             for family in FAMILIES
             for group in [[t for t in traces if t.family == family]]
         },
         "by_state": {
-            "without_state": without_state,
-            **{
-                state: {
-                    "questions": s.questions,
-                    "correct": s.correct,
-                    "recovery_rate": _float(_ratio(s.correct, s.questions)),
-                    **(
-                        {
-                            "searched": s.searched,
-                            "search_rate": _float(_ratio(s.searched, s.questions)),
-                            "searches": s.searches,
-                            "search_count": _float(_ratio(s.searches, s.questions)),
-                        }
-                        if searching
-                        else {}
-                    ),
-                }
-                for state, s in by_state.items()
-            },
+            state: {
+                "questions": s.questions,
+                "correct": s.correct,
+                "recovery_rate": _float(_ratio(s.correct, s.questions)),
+                **(
+                    {
+                        "searched": s.searched,
+                        "search_rate": _float(_ratio(s.searched, s.questions)),
+                        "searches": s.searches,
+                        "search_count": _float(_ratio(s.searches, s.questions)),
+                    }
+                    if searching
+                    else {}
+                ),
+            }
+            for state, s in by_state.items()
         },
+        "without_state": without_state,
     }
 
 
@@ -509,7 +513,7 @@ def _shared_side(traces: Sequence[Trace], searching: bool) -> dict[str, Any]:
     }
 
 
-def _shared(main: Run, second: Run, states: SummaryStates) -> dict[str, Any]:
+def _shared(main: Run, second: Run) -> dict[str, Any]:
     """Main-run and second-model results on the questions both runs answered, per arm."""
     out: dict[str, Any] = {}
     for arm, second_traces in second.arms.items():
@@ -683,7 +687,7 @@ def summarize(
         ),
         "hypotheses": _hypotheses(main, main_summary, states),
         "second_model": _run_summary(second_model, states) if second_model else None,
-        "shared_questions": _shared(main, second_model, states) if second_model else None,
+        "shared_questions": _shared(main, second_model) if second_model else None,
     }
 
 
@@ -858,12 +862,10 @@ def write(summary: dict[str, Any], out_dir: Path) -> None:
     (out_dir / "tables.md").write_text(tables(summary), encoding="utf-8")
 
 
-def practice_case_order() -> list[str]:
-    """PLAN.md's case order over the 48 practice cases. Generates the suite locally."""
-    from backread_exp.dataset import load_practice
-    from backread_exp.sample import case_order
-
-    return case_order(case.case_id for case in load_practice())
+def manifest_case_order() -> list[str]:
+    """PLAN.md's case order, read from the committed question-set manifest."""
+    ranks = {entry.case_id: entry.case_rank for entry in read_manifest()}
+    return sorted(ranks, key=ranks.__getitem__)
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -873,7 +875,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--second-model", nargs="+", type=Path, help="second-model run")
     parser.add_argument("--out", type=Path, default=Path("results"))
     args = parser.parse_args(argv)
-    order = practice_case_order()
+    order = manifest_case_order()
     write(
         summarize(
             load_run(args.main, order),

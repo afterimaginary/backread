@@ -4,12 +4,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backread_exp.model import Usage
+from backread_exp.reader import SEARCH_LIMIT
 from backread_exp.scoring import ProbeResult
 from backread_exp.trace import ToolCall, Trace
 
 START = datetime(2026, 11, 26, 12, 0, 0, tzinfo=UTC)
 ONE_IN_ONE_OUT = Usage(1, 0, 0, 1)
-LIMIT = "Search limit reached: 3 searches per question. Answer now from what you have."
 
 
 def reply(stop_reason: str = "end_turn", cache_read: int = 0) -> dict[str, Any]:
@@ -58,7 +58,7 @@ def trace(
             id=f"toolu_{i}",
             name="search_conversation",
             input={"query": "q"},
-            result=LIMIT if i >= 3 else "No matches.",
+            result=SEARCH_LIMIT if i >= 3 else "No matches.",
         )
         for i in range(searches)
     ]

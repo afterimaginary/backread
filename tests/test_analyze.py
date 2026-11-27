@@ -18,6 +18,7 @@ from analysis_fixtures import trace
 from backread_exp import analyze
 from backread_exp.analyze import Run, make_run, summarize, summary_state
 from backread_exp.model import Usage
+from backread_exp.sample import case_order, read_manifest
 from backread_exp.trace import Trace, TraceWriter
 
 DO, NP, TC = "decision_override", "numeric_precision", "task_continuity"
@@ -197,8 +198,8 @@ def test_summary_states(result: dict[str, Any]) -> None:
 
 
 def test_search_behaviour_by_state(result: dict[str, Any]) -> None:
+    assert arm(result, "search")["without_state"] == 2
     assert arm(result, "search")["by_state"] == {
-        "without_state": 2,
         "held": {
             "questions": 1,
             "correct": 1,
@@ -239,6 +240,22 @@ def test_search_behaviour_by_state(result: dict[str, Any]) -> None:
 
 def test_refused_calls_are_not_searches() -> None:
     assert analyze.searches(trace("search", "c", 0, "k", DO, 1, searches=4)) == 3
+
+
+def test_an_unusable_answer_scores_zero_and_is_counted() -> None:
+    # Cut off by max_tokens, though the scorer read a right answer: it counts as a 0, not a 1.
+    cut_off = trace("summary", "c1", 0, "q1", DO, 1, stop_reason="max_tokens")
+    assert not analyze.is_correct(cut_off)
+    assert analyze.family_scores([cut_off])[DO] == 0
+    a = summarize(make_run([cut_off], ORDER))["main"]["arms"]["summary"]
+    assert (a["score"]["point"], a["correct"], a["by_family"][DO]["counted"]) == (0.0, 0, 1)
+
+
+def test_case_order_comes_from_the_manifest() -> None:
+    # The manifest's ranks agree with PLAN.md's rule, applied to every case id in it.
+    order = analyze.manifest_case_order()
+    assert len(order) == 48
+    assert order == case_order({entry.case_id for entry in read_manifest()})
 
 
 def test_by_cycle_and_family(result: dict[str, Any]) -> None:
@@ -377,9 +394,8 @@ def test_second_model_and_shared_questions() -> None:
     assert list(second["arms"]) == ["summary", "search"]
     assert second["arms"]["search"]["score"]["point"] == 0.25
     # States come from the main run: c1/q3 was missing, c2/q2 has none.
-    by_state = second["arms"]["search"]["by_state"]
-    assert by_state["missing"]["questions"] == 1
-    assert by_state["without_state"] == 1
+    assert second["arms"]["search"]["by_state"]["missing"]["questions"] == 1
+    assert second["arms"]["search"]["without_state"] == 1
     # The main run on the same two questions: search wrong on c1/q3 (DO 0), right on c2/q2.
     assert out["shared_questions"]["search"] == {
         "questions": 2,
@@ -452,7 +468,7 @@ def test_command_reads_run_directories(tmp_path: Path, monkeypatch: pytest.Monke
             writer.store_context("")
             for t in part:
                 writer.write(replace(t, context_ref=writer.store_context("")))
-    monkeypatch.setattr(analyze, "practice_case_order", lambda: ORDER)
+    monkeypatch.setattr(analyze, "manifest_case_order", lambda: ORDER)
     out = tmp_path / "results"
     analyze.main(["--main", str(tmp_path / "pilot"), str(tmp_path / "rest"), "--out", str(out)])
     expected = summarize(make_run(traces, ORDER))

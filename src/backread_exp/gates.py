@@ -2,13 +2,15 @@
 
 The full run refuses to start unless that file says pass for the current harness: the gates are
 stored with `harness_hash()`, a hash of the code that decides what a reader is sent and how its
-answer is scored, and `gates_passed` checks both.
+answer is scored, and `gates_passed` checks both. Before any gate counts, the run must be the
+pilot PLAN.md describes: every arm, on the main set for the first 3 cases, on the pilot model.
 
-    uv run python -m backread_exp.gates --pilot RUN_DIR --estimate-usd 0.75
+    uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X]
         [--out results/pilot-gates.json]
 
-`--estimate-usd` is the estimate printed before the pilot started. Gate thresholds are PLAN.md's
-and are compared exactly. The file format is in docs/metrics.md.
+The estimate is the one printed before the pilot started: by default the `total_usd` of each
+run directory's `estimate.json`, which the runner writes once when the run starts, summed.
+Gate thresholds are PLAN.md's and are compared exactly. The file format is in docs/metrics.md.
 """
 
 import argparse
@@ -22,14 +24,22 @@ from typing import Any
 
 from backread_exp.analyze import (
     ARMS,
+    QuestionKey,
     Run,
     exact_score,
     family_scores,
     is_usable,
     load_run,
-    practice_case_order,
+    manifest_case_order,
+    question_key,
 )
+from backread_exp.sample import read_manifest, select
 from backread_exp.trace import Trace
+
+PILOT_MODEL = "claude-haiku-5-5"
+PILOT_EFFORT = "high"
+PILOT_CASES = 3
+ESTIMATE_FILE = "estimate.json"
 
 FLOOR_MAX = Fraction(1, 10)
 CEILING_MIN = Fraction(88, 100)
@@ -42,16 +52,20 @@ ROOT = Path(__file__).resolve().parents[2]
 HARNESS_FILES = (
     "src/backread/search.py",
     "src/backread_exp/arms.py",
+    "src/backread_exp/compact.py",
     "src/backread_exp/dataset.py",
     "src/backread_exp/model.py",
     "src/backread_exp/reader.py",
     "src/backread_exp/run.py",
+    "src/backread_exp/sample.py",
+    "data/question-sets.csv",
     "src/backread_exp/scoring.py",
     "src/backread_exp/trace.py",
 )
 """What a reader is sent, how it is called and how its answer is scored and saved: the prompts
-(in `arms`), the reader loop, the model client, search, the runner, scoring and traces. Analysis,
-costing and charts are left out, since changing them changes no trace."""
+(in `arms`), how memories are produced, the reader loop, the model client, search, the runner,
+the question sets, scoring and traces. Analysis, costing and charts are left out, since changing
+them changes no trace."""
 
 
 def harness_hash(root: Path = ROOT) -> str:
@@ -136,6 +150,31 @@ def _caching_gate(run: Run) -> dict[str, Any]:
     }
 
 
+def pilot_questions() -> list[QuestionKey]:
+    """The pilot's questions: the main set for the first 3 cases in case order."""
+    return [(e.case_id, e.cycle, e.key) for e in select(read_manifest(), "main", PILOT_CASES)]
+
+
+def _pilot_check(run: Run, expected: Sequence[QuestionKey]) -> dict[str, Any]:
+    """The run is the pilot: the pilot model and effort, and every arm on exactly its questions."""
+    wanted = set(expected)
+    by_arm: dict[str, Any] = {}
+    for arm in ARMS:
+        have = {question_key(t) for t in run.arms.get(arm, ())}
+        by_arm[arm] = {"missing": len(wanted - have), "extra": len(have - wanted)}
+    return {
+        "pass": run.model == PILOT_MODEL
+        and run.effort == PILOT_EFFORT
+        and all(a["missing"] == 0 and a["extra"] == 0 for a in by_arm.values()),
+        "model": run.model,
+        "effort": run.effort,
+        "expected_model": PILOT_MODEL,
+        "expected_effort": PILOT_EFFORT,
+        "questions": len(wanted),
+        "by_arm": by_arm,
+    }
+
+
 def _cost_gate(run: Run, estimate_usd: float) -> dict[str, Any]:
     measured = sum(t.usd for traces in run.arms.values() for t in traces)
     estimate = Fraction(estimate_usd)
@@ -149,8 +188,16 @@ def _cost_gate(run: Run, estimate_usd: float) -> dict[str, Any]:
     }
 
 
-def pilot_gates(run: Run, estimate_usd: float, harness: str) -> dict[str, Any]:
-    """Check the five gates on the pilot run. Every gate fails if its arm has no traces."""
+def pilot_gates(
+    run: Run, estimate_usd: float, harness: str, expected: Sequence[QuestionKey]
+) -> dict[str, Any]:
+    """Check the five gates on the pilot run, whose questions should be `expected`.
+
+    The whole file passes only if the run is the pilot (`pilot`) and every gate passes.
+    """
+    if not estimate_usd > 0:
+        raise ValueError(f"the pilot estimate must be above zero, not {estimate_usd}")
+    pilot = _pilot_check(run, expected)
     gates = {
         "floor": _floor_gate(run),
         "ceiling": _ceiling_gate(run),
@@ -159,12 +206,13 @@ def pilot_gates(run: Run, estimate_usd: float, harness: str) -> dict[str, Any]:
         "cost": _cost_gate(run, estimate_usd),
     }
     return {
-        "pass": all(gate["pass"] for gate in gates.values()),
+        "pass": pilot["pass"] and all(gate["pass"] for gate in gates.values()),
         "harness_hash": harness,
         "model": run.model,
         "effort": run.effort,
         "run_ids": list(run.run_ids),
         "cases": list(run.cases),
+        "pilot": pilot,
         "gates": gates,
     }
 
@@ -177,18 +225,32 @@ def gates_passed(path: Path, harness: str) -> bool:
     return gates.get("pass") is True and gates.get("harness_hash") == harness
 
 
+def saved_estimate(run_dirs: Sequence[Path]) -> float:
+    """The estimate printed before the run started: each run directory's `total_usd`, summed."""
+    total = 0.0
+    for run_dir in run_dirs:
+        path = run_dir / ESTIMATE_FILE
+        if not path.exists():
+            raise FileNotFoundError(f"{path} is missing; pass --estimate-usd")
+        total += float(json.loads(path.read_text(encoding="utf-8"))["total_usd"])
+    return total
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m backread_exp.gates", description=__doc__)
     parser.add_argument("--pilot", nargs="+", type=Path, required=True, help="pilot run dirs")
-    parser.add_argument("--estimate-usd", type=float, required=True)
+    parser.add_argument(
+        "--estimate-usd", type=float, help=f"overrides the run directories' {ESTIMATE_FILE}"
+    )
     parser.add_argument("--out", type=Path, default=Path("results/pilot-gates.json"))
     args = parser.parse_args(argv)
-    gates = pilot_gates(
-        load_run(args.pilot, practice_case_order()), args.estimate_usd, harness_hash()
-    )
+    estimate = args.estimate_usd if args.estimate_usd is not None else saved_estimate(args.pilot)
+    run = load_run(args.pilot, manifest_case_order())
+    gates = pilot_gates(run, estimate, harness_hash(), pilot_questions())
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(gates, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"pilot gates: {'pass' if gates['pass'] else 'FAIL'}")
+    print(f"  pilot run: {'pass' if gates['pilot']['pass'] else 'FAIL'}")
     for name, gate in gates["gates"].items():
         print(f"  {name}: {'pass' if gate['pass'] else 'FAIL'}")
 
