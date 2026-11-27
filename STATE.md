@@ -4,19 +4,20 @@
 
 ## Where We Are
 
-The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. Still to come: the report's prose and gallery picks, the hook's final sentence once the report names the best search arm, and the README.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. Still to come: the hook's final sentence from that, and the README.
 
 ## Features
 
 - [x] Load a CompactBench case and score one question (Milestone 0)
 - [x] All six arms run end to end against a fake model (Milestone 1)
 - [x] Pilot run on 3 cases (Milestone 2)
-- [ ] Full run and `REPORT.md` (Milestone 3): both runs are done and `make report` fills `REPORT.md`'s generated blocks; the prose and gallery picks remain
+- [x] Full run and `REPORT.md` (Milestone 3)
 - [ ] `backread` command and Claude Code plugin (Milestone 4): both built; the hook's sentence waits for the report
 - [ ] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
 
+- `REPORT.md`'s prose: the headline, method, what each verdict means, cost (with the ledger-vs-traced gap explained, now printed by the `spend` block), the second model, the tool, limitations and next steps; it names `search`, not `search-nudged`, as the arm to ship (#27)
 - The five gallery picks, one per pattern, each the first candidate to meet a stated condition, rendered in `results/gallery.md`; picks now carry a `picked` sentence beside `why` ([gallery](docs/gallery.md#the-five-picks)) (#26)
 - `make report` regenerates every number, table and chart: `REPORT.md` holds generated blocks (results with intervals, verdicts, cost, ledger spend, chart links, gallery) between `<!-- generated:NAME -->` markers that the report rewrites, with prose outside; the tables, charts and summary are committed, and `make verify` fails if `make report` would change them. The flip rate now sits next to every result that depends on summary state (#25)
 - Second-model run on `claude-sonnet-5-5` at effort `high`: all 48 cases, 384 questions in each of `summary`, `summary-big`, `search` and `search-nudged`, every answer usable. A 2-case check came in at 0.94x its estimate, so it ran at full size; $21.41 spent against $21.09 printed before it (1.02x) ([second-model run](docs/second-model-run.md)) (#24)
@@ -56,9 +57,8 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. `REPORT.md`'s prose around the generated blocks (#27)
-2. Set the hook's sentence from the search arm the report names (#32)
-3. README with the finding and the chart (#34), then the pre-publication check (#35)
+1. Set the hook's sentence to `search`'s neutral wording, the arm the report names (#32)
+2. README with the finding and the chart (#34), then the pre-publication check (#35)
 
 ## Needs Your Decision
 
