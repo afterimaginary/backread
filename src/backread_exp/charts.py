@@ -13,11 +13,15 @@ a transparent background; PNGs are filled with the theme's page colour.
 
 Arms that see the same memory share a hue family: `summary`, `search` and `search-nudged` (the
 1,024-token memory) are steps of one blue, `summary-big` is orange, and `floor` and `ceiling` are
-neutral. Arm names are always written beside their marks, so colour never carries identity alone.
+neutral. Every mark colour clears 3:1 against its page. The blues are ordered by contrast with the
+page, so the arm that does the most (`search-nudged`) is the darkest on light and the lightest on
+dark. Every arm is named beside its mark, on the axis or in a legend, so colour never carries
+identity alone.
 
 A chart whose section of the summary is missing (no second `summary` run, no second-model run)
-is skipped. Nothing here reads traces or touches the network: the charts depend on summary.json
-alone. The file names are stable so the README and report can link to them.
+is skipped, and any earlier copy of it in the output directory is removed. Nothing here reads
+traces or touches the network: the charts depend on summary.json alone. The file names are
+stable so the README and report can link to them.
 """
 
 import argparse
@@ -65,11 +69,11 @@ LIGHT = Theme(
     grid="#e8ebef",
     axis="#d1d9e0",
     arms={
-        "floor": "#a3abb5",
-        "summary": "#86b6ef",
+        "floor": "#8b949e",
+        "summary": "#3987e5",
         "summary-big": "#eb6834",
-        "search": "#2a78d6",
-        "search-nudged": "#104281",
+        "search": "#1c5cab",
+        "search-nudged": "#0d366b",
         "ceiling": "#59636e",
     },
 )
@@ -83,10 +87,10 @@ DARK = Theme(
     grid="#21262d",
     axis="#3d444d",
     arms={
-        "floor": "#656c76",
-        "summary": "#1c5cab",
+        "floor": "#6e7681",
+        "summary": "#2a78d6",
         "summary-big": "#e0682e",
-        "search": "#5598e7",
+        "search": "#6da7ec",
         "search-nudged": "#b7d3f6",
         "ceiling": "#b1bac4",
     },
@@ -115,6 +119,9 @@ RC: dict[RcKeyType, Any] = {
 
 PLOT = {"left": 0.13, "right": 0.84, "top": 0.82, "bottom": 0.13}
 """The plot area in figure fractions, below the title and subtitle."""
+
+LABEL_FLIP = 0.7
+"""In the two-panel dot charts, a value label for an interval ending past this goes before it."""
 
 MARKER_SIZE = 9.0
 NO_SEARCH, SEARCH = "o", "D"
@@ -161,7 +168,7 @@ def questions_per_arm(run: dict[str, Any]) -> str:
     counts = {arm["questions"] for arm in run["arms"].values()}
     if len(counts) == 1:
         return f"{counts.pop():,} questions per arm"
-    return f"{run['questions']:,} questions"
+    return f"{run['questions']:,} questions in all"
 
 
 def main_subtitle(summary: dict[str, Any]) -> str:
@@ -238,15 +245,24 @@ def _dot(
 
 
 def _value_label(
-    ax: Axes, theme: Theme, x: float, y: float, text: str, *, patch: bool = False
+    ax: Axes,
+    theme: Theme,
+    x: float,
+    y: float,
+    text: str,
+    *,
+    patch: bool = False,
+    before: bool = False,
 ) -> None:
-    """A value just past the end of a bar or interval. With `patch`, it sits on a page-coloured
-    patch so a reference line behind it doesn't strike through it."""
+    """A value just past the end of a bar or interval, or with `before` just ahead of `x`. With
+    `patch`, it sits on a page-coloured patch so a reference line behind it doesn't strike
+    through it."""
     ax.annotate(
         text,
         (x, y),
-        xytext=(6, 0),
+        xytext=(-6 if before else 6, 0),
         textcoords="offset points",
+        ha="right" if before else "left",
         va="center",
         fontsize=TICK_SIZE,
         color=theme.ink,
@@ -494,7 +510,7 @@ def recovery_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
         "and the share that searched",
     )
     _legend_marks(fig, theme, [(arm, _bar_key(theme, arm)) for arm in shown])
-    ax = _plot_area(fig, left=0.2, right=0.8, top=0.76)
+    ax = _plot_area(fig, left=0.2, right=0.76, top=0.76)  # room for "100% · searched 100%"
     _style(ax, theme, grid_axis="x")
     height = 0.32
     rows: list[str] = []
@@ -552,10 +568,12 @@ def stale_trap_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
                     zorder=3,
                 )
             _dot(ax, theme, est["point"], i, arm, ring=1.0)
+            text = f"{percent(est['point'])} ({est[count]}/{est['questions']})"
             end = max(est["point"], est["high"] or 0)
-            _value_label(
-                ax, theme, end, i, f"{percent(est['point'])} ({est[count]}/{est['questions']})"
-            )
+            if end > LABEL_FLIP:  # no room past the end: write it ahead of the interval
+                _value_label(ax, theme, min(est["point"], est["low"] or 1), i, text, before=True)
+            else:
+                _value_label(ax, theme, end, i, text)
         _arm_rows(ax, shown, labelled=k == 0)
         _unit_axis(ax, percent_ticks=True)
     return fig
@@ -564,10 +582,12 @@ def stale_trap_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
 def cycles_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
     """Each arm's score at the first and last cycle asked, as a slope chart."""
     arms = summary["main"]["arms"]
-    shown = [arm for arm in ARMS if arm in arms and len(arms[arm]["by_cycle"]) > 1]
-    if not shown:
+    shown = [arm for arm in ARMS if arm in arms]
+    asked = [{c["cycle"] for c in arms[arm]["by_cycle"]} for arm in shown]
+    common = sorted(set.intersection(*asked)) if asked else []
+    if len(common) < 2:
         return None
-    cycles = [arms[shown[0]]["by_cycle"][0]["cycle"], arms[shown[0]]["by_cycle"][-1]["cycle"]]
+    cycles = [common[0], common[-1]]  # the first and last cycle every arm was asked at
     fig = _figure(
         theme,
         f"Score at cycle {cycles[0]} and cycle {cycles[1]}",
@@ -599,18 +619,25 @@ def cycles_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
 
 
 def _spread(values: dict[str, float], gap: float) -> dict[str, float]:
-    """Label heights at least `gap` apart, each as close to its value as that allows."""
-    order = sorted(values, key=values.__getitem__)
-    placed: dict[str, float] = {}
-    for arm in order:
-        y = values[arm]
-        if placed:
-            y = max(y, max(placed.values()) + gap)
-        placed[arm] = y
-    # Centre the stack on the values so it doesn't drift upward, without pushing it below 0.
-    shift = sum(values.values()) / len(values) - sum(placed.values()) / len(placed)
-    shift = max(shift, -min(placed.values()))
-    return {arm: y + shift for arm, y in placed.items()}
+    """Label heights at least `gap` apart and within [0, 1]. Labels that don't collide stay at
+    their values; a run that does is centred on its values' mean."""
+    groups = [[arm] for arm in sorted(values, key=values.__getitem__)]
+
+    def bottom(group: list[str]) -> float:
+        span = (len(group) - 1) * gap
+        centre = sum(values[arm] for arm in group) / len(group)
+        return min(max(centre - span / 2, 0.0), max(1.0 - span, 0.0))
+
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(groups) - 1):
+            top = bottom(groups[i]) + (len(groups[i]) - 1) * gap
+            if bottom(groups[i + 1]) - top < gap - 1e-12:
+                groups[i : i + 2] = [groups[i] + groups[i + 1]]
+                merged = True
+                break
+    return {arm: bottom(group) + k * gap for group in groups for k, arm in enumerate(group)}
 
 
 def _end_labels(ax: Axes, theme: Theme, values: dict[str, float], *, x: float, side: str) -> None:
@@ -765,7 +792,7 @@ def flip_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
         "Answer flips between two summary runs",
         "Share of questions whose summary state changed when the summary arm ran again",
     )
-    ax = _plot_area(fig, left=0.24, right=0.9, top=0.76)
+    ax = _plot_area(fig, left=0.24, right=0.84, top=0.76)  # room for "100% (24/24)"
     _style(ax, theme, grid_axis="x")
     for i, family in enumerate(FAMILIES):
         entry = flip["by_family"][family]
@@ -827,10 +854,13 @@ def render(summary: dict[str, Any], out_dir: Path) -> list[Path]:
         for stem, draw in CHARTS.items():
             for theme in THEMES:
                 fig = draw(summary, theme)
-                if fig is None:
-                    continue
                 svg = out_dir / f"{stem}-{theme.name}.svg"
                 png = out_dir / f"{stem}-{theme.name}.png"
+                if fig is None:
+                    # An earlier run's chart would no longer match the summary.
+                    svg.unlink(missing_ok=True)
+                    png.unlink(missing_ok=True)
+                    continue
                 fig.savefig(svg, format="svg", transparent=True, metadata={"Date": None})
                 fig.savefig(png, format="png", dpi=PNG_DPI, metadata={"Software": None})
                 written += [svg, png]
