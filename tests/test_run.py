@@ -17,6 +17,7 @@ from spend_fixtures import frozen_repo
 
 import backread_exp.grid as cli
 import backread_exp.run as runner
+from backread_exp import gates
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.cli import main
 from backread_exp.cost import Ledger, LedgerEntry, SpendGuard
@@ -411,6 +412,35 @@ def test_a_wider_resume_estimates_the_whole_run_and_what_is_left(
     estimate = json.loads((tmp_path / "main-fake" / "estimate.json").read_text())
     assert estimate["questions"] == len(entries())
     assert any(line.startswith(f"Still to run: {len(entries()) // 2} questions") for line in said)
+
+
+def test_resuming_a_pilot_as_a_full_run_keeps_the_pilot_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The synthetic data has 2 cases, so here the pilot is 1 case and the full run 2.
+    synthetic_data(monkeypatch)
+    monkeypatch.setattr(gates, "PILOT_CASES", 1)
+    monkeypatch.setattr(cli, "PILOT_CASES", 1)
+    monkeypatch.setattr(gates, "manifest_case_order", lambda: list(CASES))
+    monkeypatch.setattr(
+        gates,
+        "pilot_questions",
+        lambda: [(e.case_id, e.cycle, e.key) for e in cli.select(entries(), "main", 1)],
+    )
+    run_dir = tmp_path / "main-fake"
+    out = tmp_path / "pilot-gates.json"
+    assert main(run_args(tmp_path, "--cases", "1", "--max-usd", "1")) == 0
+    pilot_estimate = json.loads((run_dir / "estimate.json").read_text())
+    gates.main(["--pilot", str(run_dir), "--out", str(out)])
+    before = json.loads(out.read_text())
+
+    assert main(run_args(tmp_path, "--cases", "2", "--max-usd", "1")) == 0
+    assert json.loads((run_dir / "estimate.json").read_text())["questions"] == len(entries())
+    assert json.loads((run_dir / "pilot-estimate.json").read_text()) == pilot_estimate
+    gates.main(["--pilot", str(run_dir), "--out", str(out)])
+    assert json.loads(out.read_text()) == before
+    assert before["gates"]["cost"]["estimate_usd"] == pilot_estimate["total_usd"]
+    lines(capsys)
 
 
 class FailsWhileAnotherAsks:

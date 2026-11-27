@@ -242,7 +242,7 @@ def write_pilot(run_dir: Path, harness: str) -> None:
         ref = writer.store_context("")
         for t in pilot():
             writer.write(replace(t, context_ref=ref))
-    (run_dir / "estimate.json").write_text(json.dumps({"total_usd": 6.0}))
+    (run_dir / "pilot-estimate.json").write_text(json.dumps({"total_usd": 6.0}))
     (run_dir / "run.json").write_text(json.dumps({"run_id": "pilot", "harness_hash": harness}))
 
 
@@ -267,6 +267,28 @@ def test_command_writes_the_gates_file(tmp_path: Path) -> None:
     # --estimate-usd overrides the saved estimate.
     gates.main(["--pilot", str(tmp_path / "pilot"), "--estimate-usd", "3", "--out", str(out)])
     assert not gates_passed(out, harness_hash())
+
+
+@pytest.mark.usefixtures("pilot_setup")
+def test_command_leaves_out_cases_after_the_pilot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_pilot(tmp_path / "pilot", harness_hash())
+    out = tmp_path / "pilot-gates.json"
+    gates.main(["--pilot", str(tmp_path / "pilot"), "--out", str(out)])
+    before = json.loads(out.read_text())
+    capsys.readouterr()
+    # The full run resumes the pilot's directory with a third case, costing far more.
+    monkeypatch.setattr(gates, "PILOT_CASES", 2)
+    monkeypatch.setattr(gates, "manifest_case_order", lambda: [*ORDER, "c3"])
+    later = [replace(t, case_id="c3", usd=1.0) for t in pilot()]
+    with TraceWriter(tmp_path / "pilot") as writer:
+        ref = writer.store_context("")
+        for t in later:
+            writer.write(replace(t, context_ref=ref))
+    gates.main(["--pilot", str(tmp_path / "pilot"), "--out", str(out)])
+    assert json.loads(out.read_text()) == before
+    assert f"  left out {len(later)} traces of cases after the first 2" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("pilot_setup")
@@ -303,7 +325,9 @@ def test_command_refuses_a_run_without_readable_run_info(
 def test_saved_estimates_are_summed(tmp_path: Path) -> None:
     for name, usd in (("a", 0.25), ("b", 0.5)):
         (tmp_path / name).mkdir()
-        (tmp_path / name / "estimate.json").write_text(json.dumps({"total_usd": usd}))
+        (tmp_path / name / "pilot-estimate.json").write_text(json.dumps({"total_usd": usd}))
+        # A full run that resumed the pilot's directory rewrote `estimate.json`; it isn't read.
+        (tmp_path / name / "estimate.json").write_text(json.dumps({"total_usd": 40.0}))
     assert saved_estimate([tmp_path / "a", tmp_path / "b"]) == 0.75
     with pytest.raises(FileNotFoundError):
         saved_estimate([tmp_path])
