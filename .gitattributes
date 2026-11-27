@@ -1,0 +1,2 @@
+# The question-set manifest is checked byte for byte, so its line endings never change.
+data/question-sets.csv -text
