@@ -17,6 +17,7 @@ Repository set up: the `backread` tool package and the `backread_exp` experiment
 
 ## Recently Done
 
+- Practice suite loader and [dataset notes](docs/dataset-notes.md) (#3)
 - Scoring wrapper over CompactBench 0.3.0's scorer, pinned exactly (#4)
 - Package layout, dependency groups and Make targets (#2)
 - Repository setup
