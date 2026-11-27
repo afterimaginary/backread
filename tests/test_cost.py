@@ -6,6 +6,8 @@ import inspect
 import json
 import runpy
 import subprocess
+import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +25,7 @@ from compactbench.providers import (
 )
 from compactbench.providers.errors import ProviderResponseError
 from compactbench.providers.mock import MockProvider
+from compactbench.tokens import count_tokens
 
 from backread_exp import cost
 from backread_exp.cost import (
@@ -31,6 +34,8 @@ from backread_exp.cost import (
     PROJECT_CAP_USD,
     REQUEST_OVERHEAD_TOKENS,
     Assumptions,
+    BoundExceededError,
+    CallsInFlightError,
     GuardedModel,
     GuardedProvider,
     Ledger,
@@ -392,6 +397,48 @@ def test_calls_in_flight_count_against_the_cap(frozen_repo: Path, ledger: Ledger
         first.record(CALL)
 
 
+def test_a_call_that_fits_once_others_land_is_told_so(frozen_repo: Path, ledger: Ledger) -> None:
+    worst = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
+    # Room for one call recorded and one in flight, but not two in flight.
+    cap = cost_usd(HAIKU, CALL) + worst * 1.01
+    assert 2 * worst > cap
+    guard = SpendGuard("run", max_usd=cap, ledger=ledger, repo=frozen_repo)
+    with guard.paid_call(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000) as first:
+        with (
+            pytest.raises(CallsInFlightError, match="in flight"),
+            guard.paid_call(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000),
+        ):
+            pytest.fail("the second call should not be allowed")
+        first.record(CALL)
+    # Once the first is recorded the second fits.
+    assert run_until_refused(guard, 1) == 1
+
+
+def test_a_call_too_big_for_the_cap_on_its_own_is_not_told_to_wait(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    worst = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
+    guard = SpendGuard("run", max_usd=worst * 1.5, ledger=ledger, repo=frozen_repo)
+    run_until_refused(guard, 1)
+    with guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=100) as small:
+        with pytest.raises(SpendCapError, match="run cap") as refused:
+            run_until_refused(guard, 1)
+        assert not isinstance(refused.value, CallsInFlightError)
+        small.record(Tokens(input=1_000, output=100))
+
+
+def test_a_call_over_its_bound_stops_the_guard(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with guard.paid_call(HAIKU, prompt_tokens=1_000, max_output_tokens=1_000) as call:
+        call.record(Tokens(input=50_000, output=1_000))
+    # The real cost is what is recorded.
+    (recorded,) = ledger.entries()
+    assert recorded.usd == pytest.approx(cost_usd(HAIKU, Tokens(input=50_000, output=1_000)))
+    with pytest.raises(BoundExceededError, match="prompt bound was too low"):
+        run_until_refused(guard, 1)
+    assert len(ledger.entries()) == 1
+
+
 def test_a_failed_call_counts_its_worst_case(frozen_repo: Path, ledger: Ledger) -> None:
     """A call that raises may still have been billed, so its worst case stays spent."""
     worst = worst_case_usd(HAIKU, prompt_tokens=20_000, max_output_tokens=2_000)
@@ -512,8 +559,32 @@ def test_a_committed_ledger_counts_even_with_no_shared_copy(
 # The guarded model and provider.
 
 
-def test_prompt_bound_is_bytes_plus_overhead() -> None:
-    assert prompt_tokens_upper_bound("abc", "é") == 3 + 2 + REQUEST_OVERHEAD_TOKENS
+ENGLISH = (
+    "The user asked for the deploy script to stop retrying failed uploads, and the assistant "
+    "agreed to move the retry count into the config file before the next release. "
+)
+
+
+def test_prompt_bound_is_twice_the_cl100k_count_plus_overhead() -> None:
+    text = ENGLISH * 10
+    assert prompt_tokens_upper_bound(text) == 2 * count_tokens(text) + REQUEST_OVERHEAD_TOKENS
+    # English runs over four bytes per cl100k token, so the bound is well under the byte count.
+    assert prompt_tokens_upper_bound(text) - REQUEST_OVERHEAD_TOKENS < len(text.encode()) / 2
+
+
+def test_prompt_bound_never_exceeds_the_byte_count() -> None:
+    # Each part is bounded on its own: "ab" is one cl100k token, "é" two bytes.
+    assert prompt_tokens_upper_bound("ab", "é") == 2 + 2 + REQUEST_OVERHEAD_TOKENS
+    assert prompt_tokens_upper_bound("") == REQUEST_OVERHEAD_TOKENS
+
+
+def test_a_pilot_sized_compactor_prompt_stays_in_the_standard_tier() -> None:
+    """A first-cycle compactor request is about 115 kB. Counted as bytes it priced in Haiku's long
+    tier at $0.112, more than the whole 3-case memories run was estimated at."""
+    prompt = ENGLISH * (115_000 // len(ENGLISH))
+    bound = prompt_tokens_upper_bound(prompt)
+    assert bound < 100_000
+    assert worst_case_usd(HAIKU, prompt_tokens=bound, max_output_tokens=16_000) < 0.02
 
 
 def test_guarded_model_records_each_reply(frozen_repo: Path, ledger: Ledger) -> None:
@@ -577,6 +648,45 @@ def test_guarded_model_refuses_before_calling(frozen_repo: Path, ledger: Ledger)
         model.complete("system", [{"role": "user", "content": "q"}], [], "high")
     assert inner.requests == []
     assert ledger.entries() == []
+
+
+class BlockingModel(FakeModel):
+    """Holds each request until `release` is set, so calls overlap."""
+
+    def __init__(self, replies: int) -> None:
+        super().__init__([text_reply("A")] * replies, name=HAIKU)
+        self.release = threading.Event()
+        self.started = threading.Event()
+
+    def complete(self, *args: Any, **kwargs: Any) -> Reply:
+        self.started.set()
+        assert self.release.wait(timeout=5)
+        return super().complete(*args, **kwargs)
+
+
+def test_guarded_model_waits_for_calls_in_flight(frozen_repo: Path, ledger: Ledger) -> None:
+    inner = BlockingModel(2)
+    messages: list[Any] = [{"role": "user", "content": "q"}]
+    bound = prompt_tokens_upper_bound("system", json.dumps([messages, [], None, None]))
+    worst = worst_case_usd(HAIKU, prompt_tokens=bound, max_output_tokens=1_000)
+    guard = SpendGuard("run", max_usd=worst * 1.5, ledger=ledger, repo=frozen_repo)
+    waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        # The second call found no room beside the first; let the first finish.
+        waits.append(seconds)
+        inner.release.set()
+        time.sleep(0.01)
+
+    model = GuardedModel(inner, guard, max_output_tokens=1_000, sleep=sleep)
+    first = threading.Thread(target=model.complete, args=("system", messages, [], "high"))
+    first.start()
+    assert inner.started.wait(timeout=5)
+    model.complete("system", messages, [], "high")
+    first.join(timeout=5)
+
+    assert waits
+    assert len(ledger.entries()) == 2
 
 
 def test_guarded_model_refuses_unpriced_models(frozen_repo: Path, ledger: Ledger) -> None:
@@ -710,6 +820,50 @@ def test_guarded_provider_refuses_before_calling(frozen_repo: Path, ledger: Ledg
     with pytest.raises(SpendCapError):
         asyncio.run(GuardedProvider(inner, guard).complete(compactor_request()))
     assert inner.calls == []
+
+
+class SlowProvider(Provider):
+    """Answers after yielding to the event loop, so calls overlap; reports fixed usage."""
+
+    key = "slow"
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        self.calls += 1
+        for _ in range(3):
+            await asyncio.sleep(0)
+        return CompletionResponse("ok", prompt_tokens=8_000, completion_tokens=1_500, model=HAIKU)
+
+
+def test_guarded_provider_finishes_a_concurrent_run_capped_at_one_and_a_half_times_its_cost(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    """Three cases of five compactor calls each, run side by side under a cap of 1.5 times what
+    they cost. Each call's worst case (its 16,000-token output allowance) is several times its
+    real cost, so not every call fits beside the others; those wait instead of stopping the run."""
+    per_call = cost_usd(HAIKU, Tokens(input=8_000, output=1_500))
+    guard = SpendGuard("memories", max_usd=15 * per_call * 1.5, ledger=ledger, repo=frozen_repo)
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+        await asyncio.sleep(0)
+
+    provider = GuardedProvider(SlowProvider(), guard, sleep=sleep)
+
+    async def case() -> None:
+        for _ in range(5):
+            await provider.complete(compactor_request(ENGLISH * 200))
+
+    async def run() -> None:
+        await asyncio.gather(case(), case(), case())
+
+    asyncio.run(run())
+    assert len(ledger.entries()) == 15
+    assert waits
+    assert guard.run_spent == pytest.approx(15 * per_call)
 
 
 class FlakyProvider(Provider):
