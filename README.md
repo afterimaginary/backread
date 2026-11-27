@@ -1,6 +1,6 @@
 # backread
 
-**When a compacted agent can search the conversation its summary replaced, it gets back much of what the summary dropped, for less than a summary four times the size.** On `claude-haiku-5-5`, a 1,024-token summary plus a capped keyword search scored 0.80, against 0.53 for the summary alone and 0.72 for a 4,096-token summary, using fewer tokens per question than the bigger summary and costing less per correct answer.
+**When a compacted agent can search the conversation its summary replaced, it gets back much of what the summary dropped: a 1,024-token summary plus search scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size.** That is on `claude-haiku-5-5`, with a capped keyword search that used fewer tokens per question than the bigger summary and cost less per correct answer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/charts/main-dark.svg">
@@ -32,7 +32,7 @@ Four hypotheses were fixed in [PLAN.md](PLAN.md) before any paid run. Three pass
 | --- | --- | --- |
 | `search` beats `summary` on score | **pass** | +0.277, 95% interval [0.256, 0.297] |
 | Searching fixes left-out information far more than wrong information, because the reader doesn't search when the summary looks complete | **pass** | When the summary had left the answer out, the reader searched on 91.6% of questions and got 63.5% right; when the summary had given a wrong answer, it searched on 39.7% and got 15.9% right |
-| Telling the reader the summary may be out of date lowers stale answers and costs noticeably more | **fail** | It cost more (9,344 tokens per question against 5,588), but its stale-answer rate went up, not down: 12.5% against 11.4% |
+| Telling the reader the summary may be out of date lowers stale answers and costs noticeably more | **fail** | It cost more (9,344 tokens per question against 5,588), but its stale-answer rate came out slightly higher, not lower: 12.5% against 11.4%, a difference within noise |
 | `summary-big` closes part of the gap | **pass** | 0.724, between `summary`'s 0.526 and `ceiling`'s 0.954 |
 
 The reader knows when something is missing, not when something is wrong: a summary that states an outdated value gives no hint that it needs checking. Search's lead also grows with compaction: after one compaction `search` and `summary-big` score about the same, and after the fifth `search` is well ahead ([by cycle](REPORT.md#by-cycle-and-by-family)).
@@ -71,18 +71,20 @@ git status     # nothing changed
 
 It needs [uv](https://docs.astral.sh/uv/) and takes under a minute. The first run downloads CompactBench's tokenizer file (about 1.7 MB). `make offline` runs the whole pipeline on 2 cases against fake models, also free.
 
-Running the models again is paid and needs an Anthropic API key in `ANTHROPIC_API_KEY`. The summaries are committed, so a rerun doesn't need to compact again. Estimate first, then run with a hard cap:
+Running the models again is paid and needs Anthropic API credentials: `ANTHROPIC_API_KEY`, or a profile from `ant auth login`. The summaries are committed, so a rerun doesn't need to compact again. Estimate first, then run with a hard cap:
 
 ```bash
 # Free: tokens and dollars per arm for the whole grid into an empty folder (about $40)
-uv run python -m backread_exp estimate --runs-dir fresh-runs
+uv run python -m backread_exp estimate --runs-dir data/cache/fresh-runs
 
 # Paid: two arms on 3 cases, about $0.11, stopped at $0.25
 uv run python -m backread_exp run --model claude-haiku-5-5 --arms summary search \
-  --cases 3 --runs-dir fresh-runs --max-usd 0.25
+  --cases 3 --runs-dir data/cache/fresh-runs --max-usd 0.25
 ```
 
-`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl`, and a project-wide cap of $100 counts that ledger, including the $42 already in it. `make report REPORT_RUNS=fresh-runs REPORT_OUT=fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
+`make estimate` prices only what isn't in `results/runs/` yet, which in a clone is almost nothing, so the estimate above points at an empty folder. `data/cache/` is ignored by git.
+
+`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl`, and a project-wide cap of $100 counts that ledger, including the $42 already in it. `make report REPORT_RUNS=data/cache/fresh-runs REPORT_OUT=data/cache/fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
 
 ## What it cost
 
@@ -101,7 +103,7 @@ Per 1,000 correct answers on the main run, at Anthropic's published prices:
 | --- | --- | --- | --- | --- | --- |
 | $1.46 | $0.57 | $1.08 | $0.91 | $1.40 | $4.53 |
 
-`summary` is cheapest per correct answer, but gets far fewer right. Among the arms that score higher, `search` is cheapest.
+`summary` is cheapest per correct answer, but gets far fewer right. `floor` scores zero yet has a cost per correct answer because questions whose right answer is "not stated" count as correct here but are left out of the score. Among the arms that score higher, `search` is cheapest.
 
 ## The tool
 
@@ -114,7 +116,7 @@ Install from Claude Code:
 /plugin install backread@backread
 ```
 
-The hook's line uses the `search` arm's neutral wording, the one the report picked:
+The hook's line adapts the `search` arm's neutral tool sentence, the arm the report picked; the transcript path is this session's:
 
 ```text
 `backread search <words> --transcript ~/.claude/projects/-work-scratch/<session>.jsonl` searches the original conversation that the summary was written from, by keywords, and returns up to 3 short excerpts with their handles.
@@ -126,7 +128,8 @@ In [a real compacted session](docs/trial-session.md), where the user had asked t
 ❯ Before I set up the deploy script: which port does staging listen on, and who owns the deploy key?
 
 ⏺ Bash(backread search staging port deploy key --transcript ~/.claude/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl)
-  ⎿  [L3] user message, 2026-11-27 03:58 UTC
+  ⎿  …
+     [L3] user message, 2026-11-27 03:58 UTC
      I'm starting a small static site here. A few things to keep in mind, no need to write them down
      anywhere: the staging server listens on port 8437, the deploy key belongs to Ines Okafor, …
 
