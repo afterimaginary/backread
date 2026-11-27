@@ -236,7 +236,7 @@ def test_harness_hash_changes_with_any_harness_file(tmp_path: Path) -> None:
     assert harness_hash(tmp_path) == harness_hash(tmp_path)
 
 
-def write_pilot(run_dir: Path, monkeypatch: pytest.MonkeyPatch, harness: str) -> None:
+def write_pilot(run_dir: Path, harness: str) -> None:
     """A passing pilot run directory, recorded as made under `harness`."""
     with TraceWriter(run_dir) as writer:
         ref = writer.store_context("")
@@ -244,12 +244,18 @@ def write_pilot(run_dir: Path, monkeypatch: pytest.MonkeyPatch, harness: str) ->
             writer.write(replace(t, context_ref=ref))
     (run_dir / "estimate.json").write_text(json.dumps({"total_usd": 6.0}))
     (run_dir / "run.json").write_text(json.dumps({"run_id": "pilot", "harness_hash": harness}))
+
+
+@pytest.fixture
+def pilot_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic pilot's case order and questions in place of the real ones."""
     monkeypatch.setattr(gates, "manifest_case_order", lambda: ORDER)
     monkeypatch.setattr(gates, "pilot_questions", lambda: PILOT_QUESTIONS)
 
 
-def test_command_writes_the_gates_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    write_pilot(tmp_path / "pilot", monkeypatch, harness_hash())
+@pytest.mark.usefixtures("pilot_setup")
+def test_command_writes_the_gates_file(tmp_path: Path) -> None:
+    write_pilot(tmp_path / "pilot", harness_hash())
     out = tmp_path / "results" / "pilot-gates.json"
     gates.main(["--pilot", str(tmp_path / "pilot"), "--out", str(out)])
     written = json.loads(out.read_text())
@@ -263,11 +269,10 @@ def test_command_writes_the_gates_file(tmp_path: Path, monkeypatch: pytest.Monke
     assert not gates_passed(out, harness_hash())
 
 
-def test_command_refuses_a_run_made_under_another_harness(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    write_pilot(tmp_path / "current", monkeypatch, harness_hash())
-    write_pilot(tmp_path / "older", monkeypatch, "0" * 64)
+@pytest.mark.usefixtures("pilot_setup")
+def test_command_refuses_a_run_made_under_another_harness(tmp_path: Path) -> None:
+    write_pilot(tmp_path / "current", harness_hash())
+    write_pilot(tmp_path / "older", "0" * 64)
     out = tmp_path / "pilot-gates.json"
     for dirs in (["older"], ["current", "older"]):
         with pytest.raises(SystemExit, match=r"older was run under harness 000000000000, not"):
@@ -275,13 +280,22 @@ def test_command_refuses_a_run_made_under_another_harness(
         assert not out.exists()
 
 
-def test_command_refuses_a_run_without_its_run_info(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.usefixtures("pilot_setup")
+@pytest.mark.parametrize(
+    ("run_info", "refusal"),
+    [(None, "is missing"), ("{not json", "is not a run's info"), ("[]", "is not a run's info")],
+)
+def test_command_refuses_a_run_without_readable_run_info(
+    tmp_path: Path, run_info: str | None, refusal: str
 ) -> None:
-    write_pilot(tmp_path / "pilot", monkeypatch, harness_hash())
-    (tmp_path / "pilot" / "run.json").unlink()
+    write_pilot(tmp_path / "pilot", harness_hash())
+    path = tmp_path / "pilot" / "run.json"
+    if run_info is None:
+        path.unlink()
+    else:
+        path.write_text(run_info)
     out = tmp_path / "pilot-gates.json"
-    with pytest.raises(SystemExit, match=r"run\.json is missing"):
+    with pytest.raises(SystemExit, match=rf"run\.json {refusal}"):
         gates.main(["--pilot", str(tmp_path / "pilot"), "--out", str(out)])
     assert not out.exists()
 

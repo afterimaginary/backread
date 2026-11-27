@@ -46,6 +46,7 @@ PILOT_EFFORT = "high"
 PILOT_CASES = 3
 ESTIMATE_FILE = "estimate.json"
 RUN_INFO_FILE = "run.json"
+"""`run.RUN_INFO`, repeated because `run` imports this module."""
 
 FLOOR_MAX = Fraction(1, 10)
 CEILING_MIN = Fraction(88, 100)
@@ -202,7 +203,8 @@ def pilot_gates(
 ) -> dict[str, Any]:
     """Check the five gates on the pilot run, whose questions should be `expected`.
 
-    The whole file passes only if the run is the pilot (`pilot`) and every gate passes.
+    The whole file passes only if the run is the pilot (`pilot`) and every gate passes. `harness`
+    is stamped as given: check the run was made under it first, with `check_harness`.
     """
     if not estimate_usd > 0:
         raise ValueError(f"the pilot estimate must be above zero, not {estimate_usd}")
@@ -244,7 +246,10 @@ def check_harness(run_dirs: Sequence[Path], harness: str) -> None:
         path = run_dir / RUN_INFO_FILE
         if not path.exists():
             raise HarnessMismatchError(f"{path} is missing, so the run's harness is unknown")
-        recorded = json.loads(path.read_text(encoding="utf-8")).get("harness_hash")
+        try:
+            recorded = json.loads(path.read_text(encoding="utf-8")).get("harness_hash")
+        except (ValueError, AttributeError):
+            raise HarnessMismatchError(f"{path} is not a run's info") from None
         if recorded != harness:
             raise HarnessMismatchError(
                 f"{run_dir} was run under harness {str(recorded)[:12]}, not the checkout's "
