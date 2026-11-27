@@ -25,7 +25,9 @@ How a run goes (`python -m backread_exp run`, in `backread_exp.__main__`):
   refuses if `run.json` names a different model, effort, question set or harness, or if another
   runner holds the directory.
 - **Stopping.** The first error stops the run: nothing new starts, questions in flight finish and
-  are traced, and the error is raised. A refusal is an answer, not an error.
+  are traced, and the error is raised. A paid run also stops its spend guard, so a question in
+  flight that needs another call fails instead; calls already made stay in the ledger. A refusal
+  is an answer, not an error.
 """
 
 import fcntl
@@ -41,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from backread_exp.arms import ARMS, Arm, MemoryStore, prompt_for
+from backread_exp.cost import RunStoppedError
 from backread_exp.dataset import Case, Question
 from backread_exp.gates import gates_passed
 from backread_exp.model import Effort, Model
@@ -221,8 +224,14 @@ def execute(
     price: Price,
     concurrency: int,
     progress: Callable[[Progress], None] | None = None,
+    on_error: Callable[[], None] = lambda: None,
 ) -> list[Trace]:
-    """Answer every item `writer` has no trace for yet, and return the new traces."""
+    """Answer every item `writer` has no trace for yet, and return the new traces.
+
+    After the first error no new question starts, questions in flight finish, and the error is
+    raised. `on_error` runs at that first error; a paid run stops its guard there, so no further
+    call starts, whether a question in flight needs it or it is waiting for room.
+    """
     if concurrency < 1:
         raise ValueError(f"concurrency must be at least 1, not {concurrency}")
     todo = [item for item in items if not writer.is_done(item.question_id)]
@@ -266,7 +275,7 @@ def execute(
         if progress is not None:
             progress(report)
 
-    _work(queue, answer, concurrency)
+    _work(queue, answer, concurrency, on_error)
     return traces
 
 
@@ -332,17 +341,30 @@ class _Queue:
             self._ready.notify_all()
 
 
-def _work(queue: _Queue, answer: Callable[[GridItem], None], concurrency: int) -> None:
-    """Run `answer` on every queued item in `concurrency` threads; raise the first error."""
+def _work(
+    queue: _Queue,
+    answer: Callable[[GridItem], None],
+    concurrency: int,
+    on_error: Callable[[], None],
+) -> None:
+    """Run `answer` on every queued item in `concurrency` threads; raise the first error.
+
+    `on_error` runs once, at the first error.
+    """
     errors: list[BaseException] = []
+    lock = threading.Lock()
 
     def worker() -> None:
         while (item := queue.get()) is not None:
             try:
                 answer(item)
             except BaseException as error:
-                errors.append(error)
+                with lock:
+                    first = not errors
+                    errors.append(error)
                 queue.stop()
+                if first:
+                    on_error()
             finally:
                 queue.done()
 
@@ -364,7 +386,8 @@ def _work(queue: _Queue, answer: Callable[[GridItem], None], concurrency: int) -
                 continue
         raise
     if errors:
-        raise errors[0]
+        # Calls refused because the run stopped only follow the error that stopped it.
+        raise next((e for e in errors if not isinstance(e, RunStoppedError)), errors[0])
 
 
 def question_for(cases: Mapping[str, Case], item: GridItem) -> Question:
