@@ -50,9 +50,13 @@ def pin_plan_frozen_at_head(repo: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return head
 
 
-def frozen_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A repository whose `plan-frozen` tag is on the commit the spend guard expects."""
-    repo = unfrozen_repo(tmp_path)
+def freeze(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Tag `repo`'s HEAD `plan-frozen` and make it the commit the spend guard expects."""
     pin_plan_frozen_at_head(repo, monkeypatch)
     git(repo, "tag", "plan-frozen")
     return repo
+
+
+def frozen_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A repository whose `plan-frozen` tag is on the commit the spend guard expects."""
+    return freeze(unfrozen_repo(tmp_path), monkeypatch)

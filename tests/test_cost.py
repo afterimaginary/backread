@@ -16,7 +16,6 @@ from typing import Any
 import anthropic
 import httpx2
 import pytest
-import spend_fixtures
 from compactbench.providers import (
     AnthropicProvider,
     CompletionRequest,
@@ -26,7 +25,8 @@ from compactbench.providers import (
 from compactbench.providers.errors import ProviderResponseError
 from compactbench.providers.mock import MockProvider
 from compactbench.tokens import count_tokens
-from spend_fixtures import git, pin_plan_frozen_at_head
+from spend_fixtures import freeze, git, pin_plan_frozen_at_head
+from spend_fixtures import unfrozen_repo as make_unfrozen_repo
 
 from backread_exp import cost
 from backread_exp.cost import (
@@ -71,12 +71,12 @@ SONNET = "claude-sonnet-5-5"
 
 @pytest.fixture
 def unfrozen_repo(tmp_path: Path) -> Path:
-    return spend_fixtures.unfrozen_repo(tmp_path)
+    return make_unfrozen_repo(tmp_path)
 
 
 @pytest.fixture
-def frozen_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    return spend_fixtures.frozen_repo(tmp_path, monkeypatch)
+def frozen_repo(unfrozen_repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return freeze(unfrozen_repo, monkeypatch)
 
 
 @pytest.fixture
