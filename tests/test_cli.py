@@ -265,14 +265,14 @@ def test_project_folders_are_named_like_claude_codes() -> None:
 # Folder names Claude Code 2.1.327 created for these working directories. Past 200 characters it
 # cuts the name and adds a hash of the full path; an emoji is two UTF-16 code units, so two dashes.
 LONG_DIRECTORY = (
-    "/private/tmp/backread-issue71-c2a93d51/"
+    "/private/tmp/backread-long-path/"
     + "/".join(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(6))
     + "/caf\u00e9-\U0001f600"
 )
 LONG_FOLDER = (
-    "-private-tmp-backread-issue71-c2a93d51-"
-    + "-".join(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(3))
-    + "-long-folder-3-abcdefghijklmnopqrstuvwx-3clsbc"
+    "-private-tmp-backread-long-path-"
+    + "-".join(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(4))
+    + "-long-bfjwqy"
 )
 
 
@@ -281,8 +281,8 @@ LONG_FOLDER = (
     [
         (LONG_DIRECTORY, LONG_FOLDER),
         (
-            "/private/tmp/backread-issue71-c2a93d51/e\U0001f600x",
-            "-private-tmp-backread-issue71-c2a93d51-e--x",
+            "/private/tmp/backread-long-path/e\U0001f600x",
+            "-private-tmp-backread-long-path-e--x",
         ),
     ],
 )
@@ -293,6 +293,40 @@ def test_long_and_non_ascii_folder_names_match_claude_codes(directory: str, fold
 def test_a_folder_name_of_exactly_200_characters_is_not_cut() -> None:
     assert store.folder_name("/" + "a" * 199) == "-" + "a" * 199
     assert store.folder_name("/" + "a" * 200).startswith("-" + "a" * 199 + "-")
+
+
+def test_a_path_that_is_not_utf8_is_read_as_node_reads_it() -> None:
+    # Python keeps an undecodable byte as a lone surrogate; Node reads it as U+FFFD, one dash.
+    assert store.folder_name("/tmp/caf\udce9") == "-tmp-caf-"
+
+
+def test_a_long_paths_folder_with_another_hash_is_found_by_its_cwd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work = tmp_path.joinpath(*(f"long-folder-{i}-abcdefghijklmnopqrstuvwxyz" for i in range(6)))
+    work.mkdir(parents=True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.chdir(work)
+    exact = store.project_folder(Path.cwd())
+    assert len(exact.name) > store.MAX_FOLDER_NAME
+    prefix = exact.name[: store.MAX_FOLDER_NAME]
+
+    def session(folder: str, cwd: Path, text: str) -> None:
+        (exact.parent / folder).mkdir(parents=True)
+        record = json.loads(user(text, 1)) | {"cwd": str(cwd)}
+        (exact.parent / folder / f"{SESSION}.jsonl").write_text(
+            json.dumps(record) + "\n" + BOUNDARY
+        )
+
+    session(f"{prefix}-other", work.parent / "elsewhere-with-the-same-start", "zucchini")
+    status, _, err = run(capsys, "search", "zucchini")
+    assert status == 2  # same first 200 characters, another directory
+    assert err.startswith("No Claude Code transcript found")
+
+    session(f"{prefix}-oldhash", work, "zucchini bread")
+    status, out, _ = run(capsys, "search", "zucchini")
+    assert status == 0
+    assert f"(project {prefix}-oldhash, session {SESSION})" in out
 
 
 def test_the_newest_transcript_for_the_folder_is_searched(

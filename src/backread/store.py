@@ -41,6 +41,9 @@ CACHE_FORMAT = 1
 ALPHANUMERIC = frozenset(string.ascii_letters + string.digits)
 MAX_FOLDER_NAME = 200
 
+CWD_SEARCH_LINES = 50
+"""How many lines of a transcript are read for its `cwd` (the first records carry none)."""
+
 # Every compaction boundary line contains this; lines without it are not parsed.
 BOUNDARY_MARKER = BOUNDARY_SUBTYPE.encode()
 
@@ -70,23 +73,29 @@ def project_folder(directory: Path) -> Path:
 
 def folder_name(path: str) -> str:
     """The project folder name Claude Code derives from a working directory's path."""
-    name = "".join(c if c in ALPHANUMERIC else "-" * _utf16_length(c) for c in path)
+    units = _code_units(path)
+    name = _replaced(units)
     if len(name) <= MAX_FOLDER_NAME:
         return name
-    return f"{name[:MAX_FOLDER_NAME]}-{_base36(abs(_string_hash(path)))}"
+    return f"{name[:MAX_FOLDER_NAME]}-{_base36(abs(_string_hash(units)))}"
 
 
-def _utf16_length(text: str) -> int:
-    return len(text.encode("utf-16-le")) // 2
+def _code_units(path: str) -> list[int]:
+    """The path's UTF-16 code units, as Claude Code sees them. Node reads a path that isn't
+    valid UTF-8 with U+FFFD in place of each bad byte, where Python keeps lone surrogates."""
+    data = os.fsencode(path).decode("utf-8", "replace").encode("utf-16-le")
+    return [int.from_bytes(data[i : i + 2], "little") for i in range(0, len(data), 2)]
 
 
-def _string_hash(text: str) -> int:
-    """Claude Code's hash of a string: `h = h * 31 + unit` over its UTF-16 code units, wrapped
-    to a signed 32-bit integer."""
-    data = text.encode("utf-16-le")
+def _replaced(units: list[int]) -> str:
+    return "".join(chr(u) if chr(u) in ALPHANUMERIC else "-" for u in units)
+
+
+def _string_hash(units: list[int]) -> int:
+    """Claude Code's string hash: `h = h * 31 + unit`, wrapped to a signed 32-bit integer."""
     value = 0
-    for i in range(0, len(data), 2):
-        value = (value * 31 + int.from_bytes(data[i : i + 2], "little")) & 0xFFFFFFFF
+    for unit in units:
+        value = (value * 31 + unit) & 0xFFFFFFFF
     return value - (1 << 32) if value >= 1 << 31 else value
 
 
@@ -105,8 +114,7 @@ def find_transcript() -> Path:
     parent folder with any. Raises `TranscriptNotFound` when there is none."""
     cwd = Path.cwd()
     for directory in (cwd, *cwd.parents):
-        transcripts = list(project_folder(directory).glob("*.jsonl"))
-        newest = max(transcripts, key=_modified, default=None)
+        newest = max(_transcripts(directory), key=_modified, default=None)
         if newest is not None:
             return newest
     raise TranscriptNotFound(
@@ -114,6 +122,35 @@ def find_transcript() -> Path:
         f"{claude_dir() / 'projects'}. Pass the session's transcript with --transcript "
         "(~/.claude/projects/<project>/<session-id>.jsonl)."
     )
+
+
+def _transcripts(directory: Path) -> list[Path]:
+    """The main transcripts of sessions started in `directory`.
+
+    When a cut folder name finds none, Claude Code also looks in folders with the same first 200
+    characters, which a version that hashed the path differently may have left, and keeps those
+    whose transcripts record this directory as their `cwd`. So does this.
+    """
+    folder = project_folder(directory)
+    found = list(folder.glob("*.jsonl"))
+    if found or len(folder.name) <= MAX_FOLDER_NAME:
+        return found
+    full_name = _replaced(_code_units(str(directory)))
+    candidates = folder.parent.glob(f"{folder.name[:MAX_FOLDER_NAME]}-*/*.jsonl")
+    return [path for path in candidates if _recorded_name(path) == full_name]
+
+
+def _recorded_name(transcript: Path) -> str | None:
+    """The uncut folder name of the first `cwd` among the transcript's first lines."""
+    try:
+        with transcript.open(encoding="utf-8", errors="replace") as file:
+            for _, line in zip(range(CWD_SEARCH_LINES), file, strict=False):
+                record = parse_line(line)
+                if record is not None and isinstance(cwd := record.get("cwd"), str):
+                    return _replaced(_code_units(cwd))
+    except OSError:
+        pass
+    return None
 
 
 def _modified(path: Path) -> float:
