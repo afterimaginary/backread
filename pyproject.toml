@@ -7,6 +7,9 @@ license = "MIT"
 requires-python = ">=3.13"
 dependencies = []
 
+[project.scripts]
+backread = "backread.cli:main"
+
 [dependency-groups]
 dev = ["ruff", "pyright", "pytest"]
 experiment = [
