@@ -1,9 +1,9 @@
 """The plugin's post-compaction hook: prints one line for Claude Code to add to the context.
 
 Claude Code runs it after every compaction, as a `SessionStart` hook with the `compact` matcher,
-and adds what it prints to the context after the summary. The line is `NUDGE` followed by the
-`backread search` command for this session's transcript, which the hook reads from the
-`transcript_path` field of its input. The whole line stays under `MAX_CHARS`.
+and adds what it prints to the context after the summary. The line is the `backread search`
+command for this session's transcript, which the hook reads from the `transcript_path` field of
+its input, followed by `DESCRIPTION`. The whole line stays under `MAX_CHARS`.
 """
 
 import json
@@ -12,12 +12,12 @@ import sys
 from pathlib import Path
 from typing import TextIO, cast
 
-NUDGE = (
-    "The summary in <context> may be out of date: check exact values, owners, dates and rules"
-    " with the search tool before answering."
+DESCRIPTION = (
+    "searches the original conversation that the summary was written from, by keywords, and"
+    " returns up to 3 short excerpts with their handles."
 )
-"""The sentence the hook adds, the one place it is written. For now it is `search-nudged`'s,
-frozen in PLAN.md, until REPORT.md names the search arm that did best."""
+"""What the line says about the command, the one place it is written: the `search` arm's neutral
+tool sentence from PLAN.md, adapted for Claude Code as docs/plugin.md explains."""
 
 MAX_CHARS = 300
 """The hook's output, the line and its newline, is shorter than this."""
@@ -31,12 +31,12 @@ def line(transcript_path: str | None, home: Path) -> str:
     whole path doesn't fit, or not at all when neither fits or the path is unknown. The `*` form
     is quoted, and `backread` expands it, so it works whether or not a shell sees it.
     """
-    lead = f"{NUDGE} The search tool is `backread search <words>"
+    command = "backread search <words>"
     for transcript in _spellings(transcript_path, home):
-        text = f"{lead} --transcript {transcript}`."
+        text = f"`{command} --transcript {transcript}` {DESCRIPTION}"
         if len(text) + 1 < MAX_CHARS:
             return text
-    return f"{lead}`."
+    return f"`{command}` {DESCRIPTION}"
 
 
 def _spellings(transcript_path: str | None, home: Path) -> list[str]:

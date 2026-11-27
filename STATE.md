@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. The README leads with the finding and the main chart. Still to come: the hook's final sentence from that, and the pre-publication check.
+The harness is built and runs end to end offline (`make offline`) against fake models. [PLAN.md](PLAN.md) fixes the hypotheses, prompts, seeds and gates; CI fails if anything above its Deviations section changes after the `plan-frozen` tag. The pilot passed all five gates, the memories exist for all 48 cases at both budgets, and the main run on `claude-haiku-5-5` has all six arms on all 48 cases, with a second `summary` run for the flip rate, and the second-model run on `claude-sonnet-5-5` has four arms on all 48 cases. The `backread` command and the Claude Code plugin are built and were tried in a real compacted session. `make report` regenerates every number, table and chart from the saved runs into `REPORT.md`'s generated blocks, and `verify` fails if they're stale. [REPORT.md](REPORT.md) is written: three of four hypotheses pass (the nudge one fails), and it names `search` as the arm to ship. The README leads with the finding and the main chart. Still to come: the pre-publication check.
 
 ## Features
 
@@ -12,12 +12,13 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 - [x] All six arms run end to end against a fake model (Milestone 1)
 - [x] Pilot run on 3 cases (Milestone 2)
 - [x] Full run and `REPORT.md` (Milestone 3)
-- [ ] `backread` command and Claude Code plugin (Milestone 4): both built; the hook's sentence waits for the report
+- [x] `backread` command and Claude Code plugin (Milestone 4)
 - [x] README with the finding and the chart (Milestone 5)
 
 ## Recently Done
 
 - [README](README.md): the finding and the main chart first, then the six arms, the four hypotheses with their numbers, one gallery trace, how to rerun the analysis for free and the models under a cap, what it cost, and the tool with its install, a real session and its limits (#34)
+- Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its wording is the `search` arm's neutral tool sentence, adapted for Claude Code ([plugin](docs/plugin.md)) (#32)
 - `REPORT.md`'s prose: the headline, method, what each verdict means, cost (with the ledger-vs-traced gap explained, now printed by the `spend` block), the second model, the tool, limitations and next steps; it names `search`, not `search-nudged`, as the arm to ship (#27)
 - The five gallery picks, one per pattern, each the first candidate to meet a stated condition, rendered in `results/gallery.md`; picks now carry a `picked` sentence beside `why` ([gallery](docs/gallery.md#the-five-picks)) (#26)
 - `make report` regenerates every number, table and chart: `REPORT.md` holds generated blocks (results with intervals, verdicts, cost, ledger spend, chart links, gallery) between `<!-- generated:NAME -->` markers that the report rewrites, with prose outside; the tables, charts and summary are committed, and `make verify` fails if `make report` would change them. The flip rate now sits next to every result that depends on summary state (#25)
@@ -29,7 +30,6 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 - `find-traces` lists the main run's questions that fit each gallery pattern (`rescued`, `decoy`, `confident-wrong`, `big-summary-won`, `nudge-fixed-stale`) by mechanical rule, and `make report` renders the picks in `results/gallery-picks.json` as `gallery.md`, each entry linked to its trace lines ([gallery](docs/gallery.md)) (#26)
 - `backread` finds transcripts in projects with long paths: Claude Code 2.1.327 cuts folder names past 200 characters and adds a hash of the path, and writes `--` for an emoji; backread now does the same, including Claude Code's fallback to a folder with the same prefix and a matching `cwd` (#71)
 - The plugin tried in a real compacted session on Claude Code 2.1.327: after the hook's line the agent searched once and found the dropped details, with a scrubbed excerpt ([trial session](docs/trial-session.md)) (#33)
-- Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its sentence is `search-nudged`'s until the report picks the best arm ([plugin](docs/plugin.md)) (#32)
 - Pilot on 3 cases passes all five gates: floor 0.000, ceiling 0.956, usable 100%, caching 0 misses, cost $0.80 against $0.98 ([pilot](docs/pilot.md)) (#20)
 - The memories estimate uses the pilot's measured output per budget and input ratio, and matches the pilot spend it was fitted on within 1% (#65)
 - `backread search` and `backread get`: snippets with handles from the conversation before the last compaction, the index cached until the next compaction, exit codes written for an agent ([cli](docs/cli.md)) (#31)
@@ -58,8 +58,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Up Next
 
-1. Set the hook's sentence to `search`'s neutral wording, the arm the report names (#32)
-2. The pre-publication check (#35)
+1. The pre-publication check (#35)
 
 ## Needs Your Decision
 
