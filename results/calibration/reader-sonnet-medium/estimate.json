@@ -1,0 +1,54 @@
+{
+  "model": "claude-sonnet-5-5",
+  "counter": "token-counting endpoint",
+  "questions": 96,
+  "total_usd": 1.621584,
+  "total": {
+    "requests": 168,
+    "input": 621192,
+    "cache_write": 0,
+    "cache_read": 0,
+    "output": 37920,
+    "usd": 1.621584
+  },
+  "by_arm": {
+    "summary": {
+      "questions": 24,
+      "requests": 24,
+      "input": 53384,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 3840,
+      "usd": 0.145168
+    },
+    "summary-big": {
+      "questions": 24,
+      "requests": 24,
+      "input": 172416,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 6240,
+      "usd": 0.40723200000000004
+    },
+    "search": {
+      "questions": 24,
+      "requests": 48,
+      "input": 146464,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 12000,
+      "usd": 0.412928
+    },
+    "search-nudged": {
+      "questions": 24,
+      "requests": 72,
+      "input": 248928,
+      "cache_write": 0,
+      "cache_read": 0,
+      "output": 15840,
+      "usd": 0.656256
+    }
+  },
+  "long_prompts": [],
+  "assumed_memories": 0
+}
