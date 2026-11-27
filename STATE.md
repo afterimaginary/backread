@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-Repository set up: package skeleton, `make ready` / `make verify`, and the `verify` check. Nothing is built yet.
+Repository set up: the `backread` tool package and the `backread_exp` experiment package (empty modules), dependency groups, `make ready` / `make verify` / `make test`, and the `verify` check. No experiment logic yet.
 
 ## Features
 
@@ -17,6 +17,7 @@ Repository set up: package skeleton, `make ready` / `make verify`, and the `veri
 
 ## Recently Done
 
+- Package layout, dependency groups and Make targets (#2)
 - Repository setup
 
 ## Up Next
