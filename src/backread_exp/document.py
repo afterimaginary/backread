@@ -22,7 +22,8 @@ go stale. The blocks (`BLOCKS`, plus `chart:<name>` for each chart):
 - `flip`: the flip rate between the two `summary` runs, overall and by family.
 - `cost`: the main run's reader cost per arm, and whether `search` or `summary-big` paid less
   per correct answer.
-- `spend`: every paid call in the project ledger, by part of the experiment.
+- `spend`: every paid call in the project ledger, by part of the experiment, and how far the
+  main run's ledger total is above its traced cost.
 - `second-model`: the second-model run, and both models on their shared questions.
 - `gallery`: the trace gallery, from `results/gallery-picks.json`.
 - `chart:<name>`: one chart from `results/charts/` (see `backread_exp.charts`), light or dark to
@@ -229,6 +230,14 @@ def _spend(sources: Sources) -> list[str]:
         "The ledger counts every paid call; the cost table counts only the requests saved in"
         " each run's traces.",
     ]
+    main = parts["Main run (pilot included)"]
+    if main and sources.summary.get("main"):
+        ledgered = sum(e.usd for e in main)
+        traced = sum(a["usd_total"] for a in sources.summary["main"]["arms"].values())
+        lines.append(
+            f"The main run's ledger total is ${ledgered - traced:.2f} above its traced reader"
+            f" cost (${traced:.2f})."
+        )
     bounded = sum(e.upper_bound for e in sources.ledger)
     if bounded:
         lines += ["", f"{bounded} failed calls are counted at their worst case."]

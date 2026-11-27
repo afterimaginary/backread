@@ -1,6 +1,15 @@
 # Can an agent find what its summary dropped?
 
-The prose of this report is still being written. Everything between `generated` markers (HTML comments, hidden on GitHub) is rewritten from the saved traces by `make report`; everything else is prose. A number in the prose either sits in a generated block or points to one.
+When a long agent session is compacted, the conversation is replaced by a summary and the original stays on disk. This experiment gave a reader model a search tool over that original and measured what it got back, when it chose to look, and what it cost, against a summary four times the size.
+
+**The short answer, on `claude-haiku-5-5`:**
+
+- **Searching recovers a lot.** A 1,024-token summary plus search scored 0.803, against 0.526 for the summary alone and 0.724 for a 4,096-token summary ([results](#results)).
+- **It was cheaper than the bigger summary**, in tokens per question and in dollars per correct answer ([cost](#cost)), and its lead grew with each compaction ([by cycle](#by-cycle-and-by-family)).
+- **The reader knows when something is missing, not when something is wrong.** It searched on nearly every question the summary had left out, and on well under half of those it had got wrong. When it did search a wrong one, it mostly stayed wrong ([summary state](#summary-state)).
+- **Telling it the summary may be stale didn't reduce stale answers.** The nudged arm searched on every question, scored a little higher, and cost about two-thirds more tokens per question ([hypotheses](#hypotheses)).
+
+Three of the four frozen hypotheses passed; the one about the nudge failed.
 
 ## The question
 
@@ -8,7 +17,24 @@ When a long agent session is compacted into a summary, can the agent recover wha
 
 ## Method
 
-The arms, hypotheses, seeds and pass conditions are fixed in [PLAN.md](PLAN.md). The runs this report reads:
+The data is the public `practice` suite of [CompactBench](https://github.com/compactbench/compactbench) (suite 2.0.1): 48 long synthetic working conversations, each compacted five times (cycles 0 to 4), with exact-answer questions in eight failure families. Each question records the answers that were correct earlier and later superseded (*stale*) and decoys (*traps*). Every question is asked at cycle 0 and cycle 4.
+
+One compactor makes every memory: CompactBench's `sectioned-summary`, run once per case, cycle and budget with `claude-haiku-5-5`, and reused by every arm. The arms differ only in what the reader sees. Every arm gets the same system prompt, question and answer format, one question per request:
+
+| Arm | The reader sees |
+| --- | --- |
+| `floor` | Nothing |
+| `summary` | The memory at a 1,024-token budget |
+| `summary-big` | The memory at a 4,096-token budget |
+| `search` | The 1,024-token memory, plus a keyword (BM25) search tool over the original turns, described in one neutral sentence |
+| `search-nudged` | The same, plus one sentence saying the memory may be out of date and exact values should be checked |
+| `ceiling` | The whole conversation so far |
+
+A search returns at most 3 excerpts of at most 500 characters, and the reader gets at most 3 searches per question, so it can never see more of the original than about 1,200 tokens: less than the 3,072 extra tokens `summary-big` gets.
+
+Scoring is CompactBench's own scorer, unchanged, and its family-balanced average. No judge model is used anywhere. Intervals are 95% bootstraps over whole cases, and differences between arms are paired by case. The hypotheses, prompts, seeds and pass conditions were committed in [PLAN.md](PLAN.md) before any paid run and haven't changed since; later changes to the method are listed in its Deviations section with their reasons.
+
+The runs this report reads:
 
 <!-- generated:runs -->
 
@@ -17,6 +43,8 @@ The arms, hypotheses, seeds and pass conditions are fixed in [PLAN.md](PLAN.md).
 - **Second model:** `claude-sonnet-5-5` at effort `high`, 48 cases; arms `summary`, `summary-big`, `search`, `search-nudged`; 384 questions per arm.
 
 <!-- /generated:runs -->
+
+Every number, table and chart between the hidden `generated` markers is rewritten from the saved traces by `make report`, and CI fails if they drift. Numbers in the prose point to those blocks. Every raw model reply is saved under `results/runs/`.
 
 ## Results
 
@@ -44,6 +72,8 @@ The arms, hypotheses, seeds and pass conditions are fixed in [PLAN.md](PLAN.md).
 
 <!-- /generated:main-results -->
 
+The arms land in the order you'd expect, with one exception to the "more context is better" rule: `search` uses fewer tokens per question than `summary-big` and still scores higher. Nearly every answer in every arm was usable, so the differences are about right and wrong answers, not formatting.
+
 ### Hypotheses
 
 <!-- generated:hypotheses -->
@@ -58,6 +88,11 @@ The arms, hypotheses, seeds and pass conditions are fixed in [PLAN.md](PLAN.md).
 Hypothesis 2 depends on summary state. Summary state is one sample per question: between two `summary` runs it changed on 2.5% of questions (43 of 1694).
 
 <!-- /generated:hypotheses -->
+
+1. **Search beats the summary alone.** By a wide margin, with an interval well clear of zero ([paired differences](#paired-differences)).
+2. **Search fixes left-out information far more than wrong information.** It passed on both conditions, but the reason given in the hypothesis, that the reader doesn't search when the summary looks complete, is only half the story. See [summary state](#summary-state).
+3. **The nudge lowers stale answers and costs more.** It cost more, but its stale-answer rate came out slightly *above* `search`'s, not below, so the hypothesis fails. The nudge did buy a small score gain whose interval excludes zero ([paired differences](#paired-differences)).
+4. **The bigger summary closes part of the gap.** It did, a little under half the way from `summary` to `ceiling`. The open question was whether search still wins per token: it does, on score and on cost ([cost](#cost)).
 
 ### Paired differences
 
@@ -137,6 +172,12 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 <!-- /generated:by-state -->
 
+Read the `search` rows. When the summary left something out and the reader knew it, it searched almost every time and recovered most of those questions. When the summary held the answer, it rarely searched and almost never broke a right answer. When the summary had given it a wrong answer, it searched far less often, which is what hypothesis 2 predicted.
+
+What it didn't predict: forcing the search barely helps the misled questions. `search-nudged` searched on every one of them and still got only about a quarter right, against the nine in ten `ceiling` gets from the whole conversation. The excerpts don't settle a question the summary got wrong. A plausible reason is that a superseded value and its replacement often sit in different turns, and three short excerpts surface the old one as readily as the new. The *misled* group is also the smallest, so its rates are the least precise.
+
+The 4,096-token memory is a separate summary, not the 1,024-token one with more added, so `summary-big` loses some questions the small summary held.
+
 ### Stale answers and traps
 
 <!-- generated:chart:stale-and-trap -->
@@ -147,6 +188,8 @@ Summary state is one sample per question: between two `summary` runs it changed 
 </picture>
 
 <!-- /generated:chart:stale-and-trap -->
+
+Every arm between `floor` and `ceiling` gave more stale answers than `summary` did ([results table](#results)). That isn't because the small summary is better at tracking changes: on many questions that have a superseded answer, it said "not stated", and an abstention can't be stale. Search and the bigger summary turned most of those abstentions into right answers, and some into the old value. In many of the search arms' stale answers, one of the searches had returned the superseded value (the `decoy` pattern in the [gallery](#gallery)). Only `ceiling`, which sees every change in order, keeps stale answers low. Traps were rare in every arm.
 
 ### By cycle and by family
 
@@ -172,6 +215,8 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 <!-- /generated:cycles -->
 
+At cycle 0, after one compaction, the bigger summary and search score about the same. By cycle 4 every summary arm has lost a lot, `summary-big` most of all, and search has lost much less: each later memory is compacted from the one before, so losses build up, while the search index always holds the original turns. `ceiling` doesn't drop.
+
 <!-- generated:chart:families -->
 
 <picture>
@@ -196,7 +241,11 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 <!-- /generated:families -->
 
+Search helps most where the summary does worst: `task_continuity` (the current status of a ticket or task) and `reference_resolution` (which of several candidates the team picked). It does no better than the bigger summary on `buried_constraint` and `entity_confusion`, where the answer is a rule buried among others or one of several similar names. On `conditional_scope`, both search arms score above `ceiling`. These are point estimates with no intervals; a family has about an eighth of the questions, so small differences between arms within a family shouldn't be read as real.
+
 ### How noisy summary state is
+
+Models aren't deterministic, so the `summary` arm was run twice on the same questions. The flip rate is the share of questions whose summary state differs between the two runs.
 
 <!-- generated:chart:flip -->
 
@@ -223,6 +272,8 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 <!-- /generated:flip -->
 
+It is low overall, and highest in the two families with the most select-every-one-that-applies questions. The splits by summary state are about as stable as a single sample can be.
+
 ## Cost
 
 <!-- generated:cost -->
@@ -241,6 +292,8 @@ Per 1,000 correct answers `search` cost $0.91 and `summary-big` $1.08: `search` 
 
 <!-- /generated:cost -->
 
+Per correct answer, `search` was cheaper than `summary-big` and scored higher. `search-nudged` bought its extra score with more searches and cost more per correct answer than either. `ceiling` cost several times the rest even with prompt caching. The *Correct* column counts correctly answered abstention questions, which the score leaves out; that is why `floor` has correct answers and a cost per correct answer but scores zero. Dollars are at Anthropic's published prices.
+
 Everything the project paid for, from the spend ledger:
 
 <!-- generated:spend -->
@@ -255,8 +308,11 @@ Everything the project paid for, from the spend ledger:
 | **Total** | 21,395 | **$42.13** |
 
 The ledger counts every paid call; the cost table counts only the requests saved in each run's traces.
+The main run's ledger total is $0.91 above its traced reader cost ($13.23).
 
 <!-- /generated:spend -->
+
+The gap between the main run's ledger total and its traced cost is the [superseded first pilot](docs/pilot.md#superseded-first-pilot). It ran under the same run id before a harness change made the plan require a fresh pilot, so its calls sit in the ledger under the main run; its traces are kept in `results/runs/pilot-1-69c269f` and nothing reuses them. That pilot's traces, plus two requests that were in flight when a run cap stopped the second pilot and left no trace, account for the whole gap. The whole project, including calibration and the second model, stayed well under its $100 cap.
 
 ## Second model
 
@@ -291,7 +347,11 @@ On the questions both models answered:
 
 <!-- /generated:second-model -->
 
+`claude-sonnet-5-5` ran four arms at cycle 4 only, one question per family per case. It decides no hypothesis, but it shows the same shape: search far above the summary alone and above the bigger summary. On the questions both models answered, Sonnet searched more often under the neutral prompt and scored higher with search, while the two scored about the same on the summary alone. The nudge didn't help Sonnet either. It cost roughly twenty times as much per question as Haiku. At 384 questions per arm it supports comparisons between arms, not per-family conclusions.
+
 ## Gallery
+
+Real traces from the main run, one per pattern, each picked from candidates that a mechanical rule finds ([how](docs/gallery.md)). GitHub can't open a line inside a gzipped file, so each link names its line; `gzip -dc <file> | sed -n <line>p` prints it. The same gallery is in [results/gallery.md](results/gallery.md).
 
 <!-- generated:gallery -->
 
@@ -299,6 +359,28 @@ No traces picked yet (`results/gallery-picks.json`).
 
 <!-- /generated:gallery -->
 
+## The tool
+
+`backread` is a small command that searches a Claude Code session's transcript from before its last compaction, with the same search module and caps as the experiment. A [Claude Code plugin](docs/plugin.md) bundles it with a short skill and a hook that adds one line to the context after each compaction. In [one real compacted session](docs/trial-session.md) on Claude Code 2.1.327, the agent read that line, searched once, and recovered details the summary had dropped on purpose.
+
+The arm to ship is `search`: tell the agent the search exists, without telling it the summary may be wrong. The nudge's small score gain on Haiku didn't hold on Sonnet, didn't reduce stale answers, and cost more per correct answer.
+
+Claude Code's own summary already includes, near its end, a line pointing at the raw transcript file, so an agent without the plugin can read that file to recover details. No arm here measures that route: the reader has no file access.
+
 ## Limitations
 
+- **Synthetic conversations, and questions rather than a task.** The conversations are generated, and the reader is asked one direct question at a time. A real agent in the middle of a task has to notice on its own that it needs something the summary lost, which is harder than being asked.
+- **Not comparable to CompactBench's leaderboard.** The reader asks one question per request with its own system prompt and abstention forms, so its scores are not on the leaderboard's scale.
+- **One compactor, and trimmed memories.** Every memory comes from one method and model. Haiku wrote past the budget, so every 1,024-token memory and most 4,096-token ones were cut to fit and end mid-sentence ([compaction notes](docs/compaction-notes.md)). The cut drops the summary's tail. `summary`, `search` and `search-nudged` share the same memory, so their comparison is fair, but trimming may make both summary arms, and so the case for search, look different than an untrimmed summary would.
+- **Summary state is one sample per question.** The flip rate is low, but the *misled* group is small and its rates are the least precise ([summary state](#summary-state)).
+- **One kind of search.** Keyword search with tight caps. A different search, or more and longer excerpts, could change the stale-answer and misled results in either direction.
+- **The Claude Code transcript route isn't measured.** Claude Code's summary already points at the raw transcript, and no arm gives the reader that file. A control run would show how often an agent reads it unprompted and what that costs next to `backread`.
+- **The hypotheses rest on one model.** The second model is smaller in scope: one cycle, one question per family per case.
+- **Family and cycle results have no intervals.**
+
 ## Next steps
+
+- **A Claude Code control arm:** the reader gets the raw transcript file Claude Code's summary points to, instead of `backread`, to see whether the plugin adds anything.
+- **Search that shows what came later.** Most of what search gets wrong is a superseded value. Returning each excerpt's position in the conversation, or the later turns that mention the same thing, might let the reader see the change.
+- **A long task, not a quiz.** Measure whether an agent searches when it needs to during real work, where nothing tells it a question is coming.
+- **Other compactors and untrimmed memories,** to see whether search's lead holds against a better summary.

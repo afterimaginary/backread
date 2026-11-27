@@ -134,6 +134,9 @@ def test_spend_groups_the_ledger(summary: dict[str, Any], chart_dir: Path) -> No
     assert "| Calibration and checks | 2 | $0.75 |" in text
     assert "| **Total** | 4 | **$11.00** |" in text
     assert "1 failed calls are counted at their worst case." in text
+    traced = sum(a["usd_total"] for a in summary["main"]["arms"].values())
+    gap = f"ledger total is ${10.0 - traced:.2f} above its traced reader cost (${traced:.2f})."
+    assert gap in text
     empty = rewrite(doc("spend"), sources(summary, chart_dir, ledger=[]))
     assert contents(empty, "spend") == "No paid calls recorded yet."
 
