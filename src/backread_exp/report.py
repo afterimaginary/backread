@@ -20,38 +20,14 @@ run needs `--run-id summary-rerun-<model>`. Nothing here touches the network.
 
 import argparse
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 from backread_exp import analyze, charts, gallery
-from backread_exp.run import REPO_ROOT, RUN_INFO, RunError
-from backread_exp.trace import read_traces
+from backread_exp.run import REPO_ROOT, RunError
+from backread_exp.runs import find_runs
 
 RUNS_DIR = REPO_ROOT / "results" / "runs"
 OUT_DIR = REPO_ROOT / "results"
-
-
-@dataclass(frozen=True)
-class Runs:
-    """The run directories that make up each run the report reads."""
-
-    main: tuple[Path, ...]
-    summary_rerun: tuple[Path, ...]
-    second_model: tuple[Path, ...]
-
-
-def find_runs(runs_dir: Path) -> Runs:
-    """The runs in `runs_dir` with at least one trace, by run id prefix. A run refused or stopped
-    before its first answer has none and is left out. Refuses if there is no main run."""
-
-    def named(prefix: str) -> tuple[Path, ...]:
-        found = (path.parent for path in runs_dir.glob(f"{prefix}*/{RUN_INFO}") if path.is_file())
-        return tuple(sorted(run for run in found if next(read_traces(run), None) is not None))
-
-    runs = Runs(named("main-"), named("summary-rerun-"), named("second-model-"))
-    if not runs.main:
-        raise RunError(f"no main run (a main-* run directory) in {runs_dir}")
-    return runs
 
 
 def report(runs_dir: Path, out_dir: Path) -> list[Path]:
@@ -72,7 +48,7 @@ def report(runs_dir: Path, out_dir: Path) -> list[Path]:
         load(runs.second_model) if runs.second_model else None,
     )
     written = analyze.write(summary, out_dir) + charts.render(summary, out_dir / "charts")
-    return written + gallery.write_gallery(runs_dir, out_dir)
+    return written + gallery.write_gallery(runs.main, out_dir)
 
 
 def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:  # pyright: ignore[reportPrivateUsage]

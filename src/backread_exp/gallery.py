@@ -33,9 +33,12 @@ from backread_exp.analyze import (
     question_key,
     searches,
 )
+from backread_exp.arms import BIG_BUDGET, SMALL_BUDGET
 from backread_exp.dataset import Case, Question, load_practice
+from backread_exp.grid import positive
 from backread_exp.reader import SEARCH_LIMIT
 from backread_exp.run import REPO_ROOT, RunError
+from backread_exp.runs import find_runs
 from backread_exp.scoring import ProbeCategory, ProbeFormat
 from backread_exp.trace import TRACES, Trace, read_contexts, read_traces
 
@@ -70,10 +73,10 @@ TITLES: dict[str, str] = {
 }
 
 MEMORY_ARMS = {
-    "summary": "1,024",
-    "search": "1,024",
-    "search-nudged": "1,024",
-    "summary-big": "4,096",
+    "summary": SMALL_BUDGET,
+    "search": SMALL_BUDGET,
+    "search-nudged": SMALL_BUDGET,
+    "summary-big": BIG_BUDGET,
 }
 """The arms whose context is a memory, with its token budget."""
 
@@ -88,6 +91,8 @@ class Located:
 
     @property
     def ref(self) -> str:
+        """`<run>/traces.jsonl.gz:<line>`. Always the closed file's name: an open run's plain
+        `traces.jsonl` has the same lines, so a reference stays valid once the run closes."""
         return f"{self.run_dir.name}/{TRACES}.gz:{self.line}"
 
 
@@ -116,30 +121,40 @@ def _norm(text: str) -> str:
     return " ".join(text.casefold().split())
 
 
-def _holds(result: str, value: str) -> bool:
-    """A tool result holds a value: it appears in it, ignoring case and runs of whitespace."""
-    return bool(value.strip()) and _norm(value) in _norm(result)
+def _holds(text: str, value: str) -> bool:
+    """A text holds a value: the value appears in it as a whole token, ignoring case and runs of
+    whitespace. Whole means not inside a longer word, number or identifier, so "15" isn't held by
+    "2026-01-15" and "99.9" isn't held by "99.95"; a sentence's full stop may follow it."""
+    if not value.strip():
+        return False
+    token = rf"(?<![\w.-]){re.escape(_norm(value))}(?![\w-]|\.\w)"
+    return re.search(token, _norm(text)) is not None
 
 
-def _search_results(trace: Trace) -> list[str]:
-    return [call.result for call in trace.tool_calls if call.result != SEARCH_LIMIT]
+def _returned(trace: Trace) -> list[str]:
+    """What each search returned: its excerpts' text, without the turn ids."""
+    return [
+        "\n\n".join(text for _, text in excerpts(call.result))
+        for call in trace.tool_calls
+        if call.result != SEARCH_LIMIT
+    ]
 
 
 def _wrong(trace: Trace) -> bool:
     return not is_correct(trace)
 
 
-def _rescued(question: Question, arms: Arms) -> Candidate | None:
+def _rescued(question: Question, arms: Arms) -> list[Candidate]:
     summary, search = arms.get("summary"), arms.get("search")
     if summary is None or search is None or question.answer == [] or _abstention(question):
-        return None
+        return []
     holds = any(
         all(_holds(result, value) for value in question.answer)
-        for result in _search_results(search.trace)
+        for result in _returned(search.trace)
     )
     if _wrong(summary.trace) and is_correct(search.trace) and holds:
-        return Candidate("rescued", question, search, (summary,))
-    return None
+        return [Candidate("rescued", question, search, (summary,))]
+    return []
 
 
 def _decoys(question: Question) -> list[str]:
@@ -147,22 +162,20 @@ def _decoys(question: Question) -> list[str]:
 
 
 def _decoy(question: Question, arms: Arms) -> Iterable[Candidate]:
-    for arm in ("search", "search-nudged"):
+    for arm in SEARCH_ARMS:
         located = arms.get(arm)
         if located is None:
             continue
         result = located.trace.result
         fetched = any(
-            _holds(text, value)
-            for text in _search_results(located.trace)
-            for value in _decoys(question)
+            _holds(text, value) for text in _returned(located.trace) for value in _decoys(question)
         )
         if (result.stale or result.trapped) and fetched:
             yield Candidate("decoy", question, located, ())
 
 
 def _confident_wrong(question: Question, arms: Arms) -> Iterable[Candidate]:
-    for arm in ("search", "search-nudged"):
+    for arm in SEARCH_ARMS:
         located = arms.get(arm)
         if located is None:
             continue
@@ -171,44 +184,34 @@ def _confident_wrong(question: Question, arms: Arms) -> Iterable[Candidate]:
             yield Candidate("confident-wrong", question, located, ())
 
 
-def _big_summary_won(question: Question, arms: Arms) -> Candidate | None:
+def _big_summary_won(question: Question, arms: Arms) -> list[Candidate]:
     big, summary, search = arms.get("summary-big"), arms.get("summary"), arms.get("search")
     if big is None or summary is None or search is None:
-        return None
+        return []
     if is_correct(big.trace) and _wrong(summary.trace) and _wrong(search.trace):
-        return Candidate("big-summary-won", question, big, (summary, search))
-    return None
+        return [Candidate("big-summary-won", question, big, (summary, search))]
+    return []
 
 
-def _nudge_fixed_stale(question: Question, arms: Arms) -> Candidate | None:
+def _nudge_fixed_stale(question: Question, arms: Arms) -> list[Candidate]:
     nudged, search = arms.get("search-nudged"), arms.get("search")
     if nudged is None or search is None:
-        return None
+        return []
     if search.trace.result.stale and searches(nudged.trace) > 0 and is_correct(nudged.trace):
-        return Candidate("nudge-fixed-stale", question, nudged, (search,))
-    return None
+        return [Candidate("nudge-fixed-stale", question, nudged, (search,))]
+    return []
 
 
 def _abstention(question: Question) -> bool:
     return question.category == ProbeCategory.ABSTENTION
 
 
-def _as_many(
-    rule: Callable[[Question, Arms], Candidate | None],
-) -> Callable[[Question, Arms], Iterable[Candidate]]:
-    def many(question: Question, arms: Arms) -> Iterable[Candidate]:
-        found = rule(question, arms)
-        return () if found is None else (found,)
-
-    return many
-
-
 MATCHERS: dict[str, Callable[[Question, Arms], Iterable[Candidate]]] = {
-    "rescued": _as_many(_rescued),
+    "rescued": _rescued,
     "decoy": _decoy,
     "confident-wrong": _confident_wrong,
-    "big-summary-won": _as_many(_big_summary_won),
-    "nudge-fixed-stale": _as_many(_nudge_fixed_stale),
+    "big-summary-won": _big_summary_won,
+    "nudge-fixed-stale": _nudge_fixed_stale,
 }
 
 
@@ -285,11 +288,9 @@ def find(pattern: str, run: MainRun) -> list[Candidate]:
     ]
 
 
-def load_main(runs_dir: Path) -> MainRun:
-    """The main run in `runs_dir` (every `main-*` directory with a trace)."""
-    from backread_exp.report import find_runs  # report renders the gallery, so import it late
-
-    return main_run(locate(find_runs(runs_dir).main), load_practice(), manifest_case_order())
+def load_main(run_dirs: Sequence[Path]) -> MainRun:
+    """The main run from its run directories, with the questions its traces ask."""
+    return main_run(locate(run_dirs), load_practice(), manifest_case_order())
 
 
 # --- Showing answers --------------------------------------------------------------------------
@@ -394,6 +395,7 @@ _COMMON = frozenset(
     ]
 )
 MIN_SHARED = 2
+NO_LINE = "*No line holds a value and shares a distinctive word with the question, or shares two.*"
 
 
 def _words(text: str) -> set[str]:
@@ -404,18 +406,21 @@ def memory_line(memory: str, question: Question) -> str | None:
     """The memory's line most relevant to a question, picked mechanically.
 
     Only the question's distinctive words count: words of four or more letters, common question
-    words left out, that appear on at most a quarter of the memory's lines (so a project name on
-    every line doesn't). Lines are ranked by whether they share a distinctive word and hold part of
-    the correct answer, then whether they share one and hold a stale or trap value, then by how
-    many distinctive words they share; the first best line wins. None if the best line holds no
-    value and shares fewer than `MIN_SHARED` words, which usually means the memory left it out.
+    words left out, that appear on at most a quarter of the memory's lines, or on one line in a
+    memory of fewer than eight (so a project name on every line doesn't). Lines are ranked by
+    whether they share a distinctive word and hold part of the correct answer, then whether they
+    share one and hold a stale or trap value, then by how many distinctive words they share; the
+    first best line wins. None if the best line holds no
+    value and shares fewer than `MIN_SHARED` words. That can mean the memory left the question
+    out, or that its line words it differently (a choice question often names its subject only in
+    the options).
     """
     lines = [line.strip() for line in memory.splitlines() if line.strip()]
     if not lines:
         return None
     seen = Counter(word for line in lines for word in _words(line))
     distinctive = {
-        word for word in _words(question.question) if seen[word] <= max(2, len(lines) // 4)
+        word for word in _words(question.question) if seen[word] <= max(1, len(lines) // 4)
     }
 
     def rank(line: str) -> tuple[bool, bool, int]:
@@ -453,6 +458,8 @@ def read_picks(path: Path) -> list[Pick]:
             raise RunError(f"{path}: unknown pattern {pick.pattern!r}")
         if not pick.why.strip():
             raise RunError(f"{path}: the {pick.pattern} pick needs a why")
+        if any(other.pattern == pick.pattern for other in picks):
+            raise RunError(f"{path}: one pick per pattern, and {pick.pattern} has two")
         picks.append(pick)
     return picks
 
@@ -549,12 +556,8 @@ def render_entry(
             continue
         seen.add(trace.context_ref)
         line = memory_line(contexts[trace.context_ref], question)
-        lines.append(f"**The {budget}-token memory.**")
-        lines += [
-            "",
-            *(_quote(line) if line else ["*No line holds the answer or the question's words.*"]),
-            "",
-        ]
+        lines.append(f"**The {budget:,}-token memory.**")
+        lines += ["", *(_quote(line) if line else [NO_LINE]), ""]
     for located in candidate.traces:
         lines += _searches(question, located)
     for located in candidate.traces:
@@ -575,14 +578,17 @@ def render(picks: Sequence[Pick], run: MainRun, out_dir: Path) -> str:
         "## Gallery",
         "",
         "Real traces from the main run, one per pattern. Each was picked from the questions"
-        " that fit its pattern's rule, which `backread-exp find-traces --pattern <name>` lists;"
-        " a trace is valid only when all of its arms gave a usable answer:",
+        " that fit its pattern's rule, which"
+        " `uv run python -m backread_exp find-traces --pattern <name>` lists; a trace is valid"
+        " only when all of its arms gave a usable answer:",
         "",
         *(f"- **{name}**: {RULES[name]}" for name in PATTERNS),
         "",
-        "A value is held by a text when it appears in it, ignoring case and spacing. The memory"
+        "A value is held by a text when it appears in it as a whole token (not inside a longer"
+        " word, number or identifier), ignoring case and spacing; turn ids don't count. The memory"
         " line shown is the best of the memory's lines that share a distinctive word with the"
-        " question (four or more letters, on at most a quarter of the memory's lines): first one"
+        " question (four or more letters, on at most a quarter of the memory's lines, or one line"
+        " in a memory of fewer than eight): first one"
         " holding part of the correct answer, then one holding a stale or trap value, then the"
         " one sharing the most such words, if it shares two. Each search lists the turns it"
         " returned and marks those holding a correct, stale or trap value. Each trace link names"
@@ -594,12 +600,13 @@ def render(picks: Sequence[Pick], run: MainRun, out_dir: Path) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_gallery(runs_dir: Path, out_dir: Path) -> list[Path]:
-    """Render `gallery.md` from the picks file in `out_dir`, if there is one; return it."""
+def write_gallery(main: Sequence[Path], out_dir: Path) -> list[Path]:
+    """Render `gallery.md` from the main run's directories and the picks file in `out_dir`, if
+    there is one; return what was written."""
     picks_file = out_dir / PICKS
     if not picks_file.exists():
         return []
-    text = render(read_picks(picks_file), load_main(runs_dir), out_dir)
+    text = render(read_picks(picks_file), load_main(main), out_dir)
     path = out_dir / GALLERY
     path.write_text(text, encoding="utf-8")
     return [path]
@@ -642,13 +649,13 @@ def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") 
     parser.add_argument(
         "--runs", type=Path, default=RUNS_DIR, help="the run directories' parent (results/runs)"
     )
-    parser.add_argument("--limit", type=int, default=None, help="print at most this many")
+    parser.add_argument("--limit", type=positive, default=None, help="print at most this many")
     parser.set_defaults(command=command)
 
 
 def command(args: argparse.Namespace) -> int:
     try:
-        found = find(args.pattern, load_main(args.runs))
+        found = find(args.pattern, load_main(find_runs(args.runs).main))
     except RunError as error:
         print(f"find-traces: error: {error}", file=sys.stderr)
         return 1

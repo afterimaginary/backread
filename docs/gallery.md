@@ -18,11 +18,11 @@ This lists every question in the main run (every `main-*` run directory, as `rep
 | `big-summary-won` | `summary-big` answered right while `summary` and `search` both answered wrong | `summary-big` | `summary`, `search` |
 | `nudge-fixed-stale` | `search` gave a stale answer, and `search-nudged` searched at least once and answered right | `search-nudged` | `search` |
 
-Right and wrong are as in [metrics](metrics.md): right is a usable answer that scores exactly 1. Every trace in a candidate must have a usable answer. A search result holds a value when the value appears in it, ignoring case and runs of whitespace. The values come from CompactBench's question: its correct answer, and its `stale` and `traps` lists. Calls refused after the third search don't count as searches. `decoy` and `confident-wrong` can give one candidate for each search arm on the same question.
+Right and wrong are as in [metrics](metrics.md): right is a usable answer that scores exactly 1. Every trace in a candidate must have a usable answer. A search result holds a value when the value appears in its excerpts as a whole token, ignoring case and runs of whitespace. Whole means not inside a longer word, number or identifier: "15" isn't held by "2026-01-15", "99.9" isn't held by "99.95", and the turn ids before each excerpt don't count. A sentence's full stop may follow the value. The rules need every part of a list answer from one search, not spread over several. The values come from CompactBench's question: its correct answer, and its `stale` and `traps` lists. Calls refused after the third search don't count as searches. `decoy` and `confident-wrong` can give one candidate for each search arm on the same question.
 
 ## Picking and rendering
 
-The picks are a JSON list in `results/gallery-picks.json`, one object per entry, in the order they appear:
+The picks are a JSON list in `results/gallery-picks.json`, one object per entry and at most one per pattern, in the order they appear:
 
 ```json
 [
@@ -43,9 +43,9 @@ The picks are a JSON list in `results/gallery-picks.json`, one object per entry,
 - each arm's answer, with option letters shown beside their text, and whether it was right, stale, a trap or "not stated";
 - the correct answer, and the `why` sentence.
 
-**The memory line** is picked mechanically. Only the question's distinctive words count: words of four or more letters, minus common question words, that appear on at most a quarter of the memory's lines (so a project name on every line doesn't count). Among lines sharing a distinctive word, the first line holding part of the correct answer wins. Failing that, the first holding a stale or trap value wins. Failing that, the line sharing the most distinctive words wins, if it shares at least two. If no line qualifies, the entry says so, which usually means the memory left the question out.
+**The memory line** is picked mechanically. Only the question's distinctive words count: words of four or more letters, minus common question words, that appear on at most a quarter of the memory's lines, or on one line in a memory of fewer than eight (so a project name on every line doesn't count). Among lines sharing a distinctive word, the first line holding part of the correct answer wins. Failing that, the first holding a stale or trap value wins. Failing that, the line sharing the most distinctive words wins, if it shares at least two. If no line qualifies, the entry says so. That can mean the memory left the question out, or that its line words it differently: a choice question often names its subject only in the options, so a rule the memory does hold can share no word with the question.
 
-Trace links point at the gzipped trace file. A trace is printed with:
+Trace links point at the gzipped trace file, relative to `gallery.md`'s directory; GitHub can't open a line inside it, so the link text names the line. A trace is printed with:
 
 ```sh
 gzip -dc results/runs/main-claude-haiku-5-5/traces.jsonl.gz | sed -n 58p

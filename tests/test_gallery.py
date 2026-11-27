@@ -119,6 +119,23 @@ def test_a_search_limit_message_is_not_a_search_result() -> None:
     assert "rescued" not in patterns(limit, at("summary", 0.0), found)
 
 
+def test_values_match_as_whole_tokens() -> None:
+    holds = gallery._holds  # pyright: ignore[reportPrivateUsage]
+    assert holds("The open postmortem covers INC-44681.", "inc-44681")
+    assert holds("retries:\n  15 per   minute", "15 per minute")
+    assert not holds("2026-01-15T02:09:18Z", "15")
+    assert not holds("Uptime target is 99.95%.", "99.9")
+    assert holds("Uptime target is 99.9%.", "99.9")
+    assert not holds("The idea was abandoned.", "Done")
+    assert not holds("anything", " ")
+
+
+def test_a_turn_id_is_not_part_of_what_a_search_returned() -> None:
+    number = VALUE.model_copy(update={"answer": ["158"]})
+    found = at("search", 1.0, results=(format_snippets([("158", "No number here.")]),))
+    assert "rescued" not in patterns(number, at("summary", 0.0), found)
+
+
 def test_decoy_needs_a_stale_or_trap_answer_and_a_fetched_decoy() -> None:
     for arm in ("search", "search-nudged"):
         trapped = at(arm, 0.0, trapped=True, trap_possible=True, results=(DECOY_FOUND,))
@@ -264,12 +281,15 @@ def test_picks_are_checked(tmp_path: Path) -> None:
     path = tmp_path / "picks.json"
     path.write_text(json.dumps([{"pattern": "rescued", "trace": "r/t:1", "why": "It shows."}]))
     assert read_picks(path) == [Pick("rescued", "r/t:1", "It shows.")]
+    good = {"pattern": "rescued", "trace": "r/t:1", "why": "x"}
     for bad in (
-        {"pattern": "lucky", "trace": "r/t:1", "why": "x"},
-        {"pattern": "rescued", "trace": "r/t:1", "why": " "},
-        {"pattern": "rescued", "trace": "r/t:1"},
+        [{"pattern": "lucky", "trace": "r/t:1", "why": "x"}],
+        [{"pattern": "rescued", "trace": "r/t:1", "why": " "}],
+        [{"pattern": "rescued", "trace": "r/t:1"}],
+        [good, {**good, "trace": "r/t:2"}],
+        {"rescued": good},
     ):
-        path.write_text(json.dumps([bad]))
+        path.write_text(json.dumps(bad))
         with pytest.raises(RunError):
             read_picks(path)
 
@@ -350,9 +370,9 @@ def test_find_traces_without_a_main_run_fails(
 def test_the_gallery_is_written_only_with_a_picks_file(tmp_path: Path) -> None:
     runs, out = tmp_path / "runs", tmp_path / "results"
     out.mkdir()
-    rescued_run(runs)
-    assert gallery.write_gallery(runs, out) == []
+    main = [rescued_run(runs)]
+    assert gallery.write_gallery(main, out) == []
     picks = [{"pattern": "rescued", "trace": "main-fake/traces.jsonl.gz:3", "why": "x."}]
     (out / gallery.PICKS).write_text(json.dumps(picks))
-    assert gallery.write_gallery(runs, out) == [out / gallery.GALLERY]
+    assert gallery.write_gallery(main, out) == [out / gallery.GALLERY]
     assert "### Search rescued the answer" in (out / gallery.GALLERY).read_text()
