@@ -1,0 +1,197 @@
+"""The five pilot gates, checked from the pilot's traces and written to `results/pilot-gates.json`.
+
+The full run refuses to start unless that file says pass for the current harness: the gates are
+stored with `harness_hash()`, a hash of the code that decides what a reader is sent and how its
+answer is scored, and `gates_passed` checks both.
+
+    uv run python -m backread_exp.gates --pilot RUN_DIR --estimate-usd 0.75
+        [--out results/pilot-gates.json]
+
+`--estimate-usd` is the estimate printed before the pilot started. Gate thresholds are PLAN.md's
+and are compared exactly. The file format is in docs/metrics.md.
+"""
+
+import argparse
+import hashlib
+import json
+from collections import defaultdict
+from collections.abc import Sequence
+from fractions import Fraction
+from pathlib import Path
+from typing import Any
+
+from backread_exp.analyze import (
+    ARMS,
+    Run,
+    exact_score,
+    family_scores,
+    is_usable,
+    load_run,
+    practice_case_order,
+)
+from backread_exp.trace import Trace
+
+FLOOR_MAX = Fraction(1, 10)
+CEILING_MIN = Fraction(88, 100)
+CEILING_FAMILY_MIN = Fraction(70, 100)
+USABLE_MIN = Fraction(95, 100)
+COST_FACTOR = Fraction(3, 2)
+
+ROOT = Path(__file__).resolve().parents[2]
+
+HARNESS_FILES = (
+    "src/backread/search.py",
+    "src/backread_exp/arms.py",
+    "src/backread_exp/dataset.py",
+    "src/backread_exp/model.py",
+    "src/backread_exp/reader.py",
+    "src/backread_exp/run.py",
+    "src/backread_exp/scoring.py",
+    "src/backread_exp/trace.py",
+)
+"""What a reader is sent, how it is called and how its answer is scored and saved: the prompts
+(in `arms`), the reader loop, the model client, search, the runner, scoring and traces. Analysis,
+costing and charts are left out, since changing them changes no trace."""
+
+
+def harness_hash(root: Path = ROOT) -> str:
+    """SHA-256 over each harness file's path and bytes, in the order listed."""
+    digest = hashlib.sha256()
+    for name in HARNESS_FILES:
+        digest.update(name.encode() + b"\0")
+        digest.update((root / name).read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def _floor_gate(run: Run) -> dict[str, Any]:
+    traces = run.arms.get("floor", ())
+    value = exact_score(traces) if traces else None
+    return {
+        "pass": value is not None and value <= FLOOR_MAX,
+        "score": None if value is None else float(value),
+        "max": float(FLOOR_MAX),
+    }
+
+
+def _ceiling_gate(run: Run) -> dict[str, Any]:
+    traces = run.arms.get("ceiling", ())
+    value = exact_score(traces) if traces else None
+    families = family_scores(traces)
+    return {
+        "pass": value is not None
+        and value >= CEILING_MIN
+        and all(v >= CEILING_FAMILY_MIN for v in families.values()),
+        "score": None if value is None else float(value),
+        "min": float(CEILING_MIN),
+        "family_scores": {family: float(v) for family, v in families.items()},
+        "family_min": float(CEILING_FAMILY_MIN),
+    }
+
+
+def _usable_gate(run: Run) -> dict[str, Any]:
+    by_arm: dict[str, Any] = {}
+    for arm in ARMS:
+        traces = run.arms.get(arm, ())
+        usable = sum(is_usable(t) for t in traces)
+        by_arm[arm] = {
+            "usable": usable,
+            "questions": len(traces),
+            "share": usable / len(traces) if traces else None,
+        }
+    return {
+        "pass": all(
+            a["questions"] and Fraction(a["usable"], a["questions"]) >= USABLE_MIN
+            for a in by_arm.values()
+        ),
+        "min_share": float(USABLE_MIN),
+        "by_arm": by_arm,
+    }
+
+
+def _caching_gate(run: Run) -> dict[str, Any]:
+    """Every `ceiling` request but the first per case and cycle read from the cache.
+
+    A case and cycle's questions are taken in the order they started; the first request of the
+    first question writes the cache, and every later request, retries included, must read it.
+    """
+    groups: dict[tuple[str, int], list[Trace]] = defaultdict(list)
+    for trace in run.arms.get("ceiling", ()):
+        groups[(trace.case_id, trace.cycle)].append(trace)
+    checked = 0
+    misses: list[dict[str, Any]] = []
+    for (case_id, cycle), traces in groups.items():
+        traces = sorted(traces, key=lambda t: t.started_at)
+        requests = [(t.question_key, i, reply) for t in traces for i, reply in enumerate(t.replies)]
+        for key, index, reply in requests[1:]:
+            checked += 1
+            usage: dict[str, Any] = reply.get("usage") or {}
+            if not usage.get("cache_read_input_tokens"):
+                misses.append(
+                    {"case_id": case_id, "cycle": cycle, "question_key": key, "reply": index}
+                )
+    return {
+        "pass": bool(groups) and not misses,
+        "requests_checked": checked,
+        "without_cache_read": misses,
+    }
+
+
+def _cost_gate(run: Run, estimate_usd: float) -> dict[str, Any]:
+    measured = sum(t.usd for traces in run.arms.values() for t in traces)
+    estimate = Fraction(estimate_usd)
+    low, high = estimate / COST_FACTOR, estimate * COST_FACTOR
+    return {
+        "pass": low <= Fraction(measured) <= high,
+        "estimate_usd": estimate_usd,
+        "measured_usd": measured,
+        "low_usd": float(low),
+        "high_usd": float(high),
+    }
+
+
+def pilot_gates(run: Run, estimate_usd: float, harness: str) -> dict[str, Any]:
+    """Check the five gates on the pilot run. Every gate fails if its arm has no traces."""
+    gates = {
+        "floor": _floor_gate(run),
+        "ceiling": _ceiling_gate(run),
+        "usable": _usable_gate(run),
+        "caching": _caching_gate(run),
+        "cost": _cost_gate(run, estimate_usd),
+    }
+    return {
+        "pass": all(gate["pass"] for gate in gates.values()),
+        "harness_hash": harness,
+        "model": run.model,
+        "effort": run.effort,
+        "run_ids": list(run.run_ids),
+        "cases": list(run.cases),
+        "gates": gates,
+    }
+
+
+def gates_passed(path: Path, harness: str) -> bool:
+    """Whether the gates file at `path` says pass for this harness hash."""
+    if not path.exists():
+        return False
+    gates = json.loads(path.read_text(encoding="utf-8"))
+    return gates.get("pass") is True and gates.get("harness_hash") == harness
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m backread_exp.gates", description=__doc__)
+    parser.add_argument("--pilot", nargs="+", type=Path, required=True, help="pilot run dirs")
+    parser.add_argument("--estimate-usd", type=float, required=True)
+    parser.add_argument("--out", type=Path, default=Path("results/pilot-gates.json"))
+    args = parser.parse_args(argv)
+    gates = pilot_gates(
+        load_run(args.pilot, practice_case_order()), args.estimate_usd, harness_hash()
+    )
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(gates, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"pilot gates: {'pass' if gates['pass'] else 'FAIL'}")
+    for name, gate in gates["gates"].items():
+        print(f"  {name}: {'pass' if gate['pass'] else 'FAIL'}")
+
+
+if __name__ == "__main__":
+    main()
