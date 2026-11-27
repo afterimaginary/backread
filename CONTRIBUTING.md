@@ -16,10 +16,12 @@ uv sync
 make hooks   # runs `make ready` before every push
 ```
 
+The experiment's dataset is generated locally by CompactBench, which needs tiktoken's `cl100k_base` tokenizer file. The first `make verify` or `make test` downloads it once (about 1.7 MB, cached under `TIKTOKEN_CACHE_DIR` or the system temp directory); after that everything runs offline. `make ready` never needs the network.
+
 | Command         | Does                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------- |
 | `make ready`    | Lint, format check, type check and unit tests. Run it before opening a pull request.   |
-| `make verify`   | `ready` plus slower offline tests. CI runs it on every PR.                             |
+| `make verify`   | `ready` plus slower integration tests. CI runs it on every PR.                         |
 | `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
 | `make estimate` | Expected tokens and dollars for the real run. A stub for now.                          |
 | `make report`   | Regenerates the report's numbers, tables and charts from saved traces. A stub for now. |

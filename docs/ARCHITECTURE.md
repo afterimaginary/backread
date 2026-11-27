@@ -24,4 +24,8 @@ tests/fixtures/claude-code/<version>/   captured Claude Code transcripts
 - `backread` has no third-party dependencies, and a test checks that importing it loads none. The published wheel contains only this package.
 - `backread_exp` runs from a source checkout. Its packages (`compactbench`, `anthropic`, `matplotlib`) live in the `experiment` dependency group, which `uv sync` installs by default alongside `dev`. It may import `backread`; `backread` never imports it.
 
-The modules are placeholders for now; this file will describe each component as it lands.
+## Components
+
+- **Dataset** (`backread_exp.dataset`): `load_practice()` returns the 48 cases of CompactBench's `practice@2.0.1` as frozen `Case` → `Cycle` → `Turn` / `Question` objects. It uses CompactBench's own `expand_suite`, which generates the cases locally from seeds; the only download is tiktoken's `cl100k_base` file on first use, which the generator needs to size conversations, so every later load is offline; it refuses to load if the installed CompactBench has a different suite version, and a test pins a digest of the suite's content. `Turn` has no `tags` field, so generation metadata never reaches the index or a model. `Question` is CompactBench's `Probe`, unchanged, so its scoring and question rendering apply directly. The suite's shape is in [dataset-notes.md](dataset-notes.md).
+
+The other modules are placeholders for now; this file will describe each component as it lands.
