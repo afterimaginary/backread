@@ -1,0 +1,17 @@
+{
+  "description": "After a compaction, add one line saying the summary may be out of date and how to search what it replaced",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/scripts/run\" backread.hook",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}
