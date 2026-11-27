@@ -1,16 +1,11 @@
 # Architecture
 
-The planned components, from [the brief](brief.md). What exists so far is under [Built so far](#built-so-far).
+The planned components, from [the brief](brief.md). What exists so far is under [Components](#components).
 
 - **Search module:** BM25 keyword search over a list of records, with capped snippets. Knows nothing about the benchmark or Claude Code.
 - **Experiment harness:** loads CompactBench cases, produces one fixed compacted memory per case and cycle, runs each arm's reader loop against a model (real or fake), scores answers mechanically and writes one trace line per question.
 - **Report:** regenerates every table and chart from saved traces.
 - **`backread` command and plugin:** reads Claude Code transcript files, indexes them with the search module, and exposes `search` and `get`.
-
-## Built so far
-
-- **Model interface** (`backread_exp.model`): every model call goes through `Model.complete(system, messages, tools, effort, cache_breakpoints) -> Reply`. A `Reply` holds the content blocks (sent back unchanged as the next assistant turn), the stop reason (a refusal is a stop reason, not an exception), usage split into input, cache write, cache read and output, and the raw reply for the trace. `FakeModel` replays scripted replies and records each request, so the harness runs offline. `AnthropicModel` is the only code that calls the API: adaptive thinking at the given effort, `tool_choice` auto, no sampling parameters, credentials resolved by the SDK, and its own retries on 429 and 5xx (not on timeouts, which may already be billed).
-- **Scoring** (`backread_exp.scoring`): CompactBench's scorer, pinned exactly. See [scoring notes](scoring-notes.md).
 
 ## Layout
 
@@ -29,4 +24,10 @@ tests/fixtures/claude-code/<version>/   captured Claude Code transcripts
 - `backread` has no third-party dependencies, and a test checks that importing it loads none. The published wheel contains only this package.
 - `backread_exp` runs from a source checkout. Its packages (`compactbench`, `anthropic`, `matplotlib`) live in the `experiment` dependency group, which `uv sync` installs by default alongside `dev`. It may import `backread`; `backread` never imports it.
 
-The modules are placeholders for now; this file will describe each component as it lands.
+## Components
+
+- **Dataset** (`backread_exp.dataset`): `load_practice()` returns the 48 cases of CompactBench's `practice@2.0.1` as frozen `Case` → `Cycle` → `Turn` / `Question` objects. It uses CompactBench's own `expand_suite`, which generates the cases locally from seeds; the only download is tiktoken's `cl100k_base` file on first use, which the generator needs to size conversations, so every later load is offline; it refuses to load if the installed CompactBench has a different suite version, and a test pins a digest of the suite's content. `Turn` has no `tags` field, so generation metadata never reaches the index or a model. `Question` is CompactBench's `Probe`, unchanged, so its scoring and question rendering apply directly. The suite's shape is in [dataset-notes.md](dataset-notes.md).
+- **Model interface** (`backread_exp.model`): every model call goes through `Model.complete(system, messages, tools, effort, cache_breakpoints) -> Reply`. A `Reply` holds the content blocks (sent back unchanged as the next assistant turn), the stop reason (a refusal is a stop reason, not an exception), usage split into input, cache write, cache read and output, and the raw reply for the trace. `FakeModel` replays scripted replies and records each request, so the harness runs offline. `AnthropicModel` is the only code that calls the API: adaptive thinking at the given effort, `tool_choice` auto, no sampling parameters, credentials resolved by the SDK, and its own retries on 429 and 5xx (not on timeouts, which may already be billed).
+- **Scoring** (`backread_exp.scoring`): CompactBench's scorer, pinned exactly. See [scoring notes](scoring-notes.md).
+
+The other modules are placeholders for now; this file will describe each component as it lands.
