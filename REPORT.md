@@ -4,8 +4,8 @@ When a long agent session is compacted, the conversation is replaced by a summar
 
 **The short answer, on `claude-haiku-5-5`:**
 
-- **Searching recovers a lot.** A 1,024-token summary plus search scored 0.803, against 0.526 for the summary alone and 0.724 for a 4,096-token summary ([results](#results)).
-- **It was cheaper than the bigger summary**, in tokens per question and in dollars per correct answer ([cost](#cost)), and its lead grew with each compaction ([by cycle](#by-cycle-and-by-family)).
+- **Searching recovers a lot.** A 1,024-token summary plus search scored well above the summary alone and above a summary four times the size, closing about two-thirds of the gap to the full conversation ([results](#results)).
+- **It was cheaper than the bigger summary**, in tokens per question and in dollars per correct answer ([cost](#cost)). The two were level after the first compaction, and search was well ahead by the fifth ([by cycle](#by-cycle-and-by-family)).
 - **The reader knows when something is missing, not when something is wrong.** It searched on nearly every question the summary had left out, and on well under half of those it had got wrong. When it did search a wrong one, it mostly stayed wrong ([summary state](#summary-state)).
 - **Telling it the summary may be stale didn't reduce stale answers.** The nudged arm searched on every question, scored a little higher, and cost about two-thirds more tokens per question ([hypotheses](#hypotheses)).
 
@@ -17,7 +17,7 @@ When a long agent session is compacted into a summary, can the agent recover wha
 
 ## Method
 
-The data is the public `practice` suite of [CompactBench](https://github.com/compactbench/compactbench) (suite 2.0.1): 48 long synthetic working conversations, each compacted five times (cycles 0 to 4), with exact-answer questions in eight failure families. Each question records the answers that were correct earlier and later superseded (*stale*) and decoys (*traps*). Every question is asked at cycle 0 and cycle 4.
+The data is the public `practice` suite of [CompactBench](https://github.com/compactbench/compactbench) (suite 2.0.1): 48 long synthetic working conversations, each compacted five times (cycles 0 to 4), with exact-answer questions in eight failure families. Each question records the answers that were correct earlier and later superseded (*stale*) and decoys (*traps*). The main run asks every question at cycle 0 and every question at cycle 4.
 
 One compactor makes every memory: CompactBench's `sectioned-summary`, run once per case, cycle and budget with `claude-haiku-5-5`, and reused by every arm. The arms differ only in what the reader sees. Every arm gets the same system prompt, question and answer format, one question per request:
 
@@ -172,9 +172,9 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 <!-- /generated:by-state -->
 
-Read the `search` rows. When the summary left something out and the reader knew it, it searched almost every time and recovered most of those questions. When the summary held the answer, it rarely searched and almost never broke a right answer. When the summary had given it a wrong answer, it searched far less often, which is what hypothesis 2 predicted.
+Read the `search` rows. When the summary left something out and the reader knew it, it searched almost every time and recovered most of those questions. When the summary held the answer, it searched about one time in five and almost never broke a right answer. When the summary had given it a wrong answer, it searched far less often, which is what hypothesis 2 predicted.
 
-What it didn't predict: forcing the search barely helps the misled questions. `search-nudged` searched on every one of them and still got only about a quarter right, against the nine in ten `ceiling` gets from the whole conversation. The excerpts don't settle a question the summary got wrong. A plausible reason is that a superseded value and its replacement often sit in different turns, and three short excerpts surface the old one as readily as the new. The *misled* group is also the smallest, so its rates are the least precise.
+What it didn't predict: forcing the search helps the misled questions only a little. `search-nudged` searched on every one of them and still got only about a quarter right, against the nine in ten `ceiling` gets from the whole conversation. The excerpts don't settle a question the summary got wrong. Short excerpts can surface an old value as readily as its replacement, and even when one search returns both, the reader can pick the old one ([decoy trace](#search-fetched-a-decoy)); and a summary that states a wrong value gives no hint that anything needs checking ([confidently wrong](#confidently-wrong-never-searched)). The *misled* group is also the smallest, so its rates are the least precise.
 
 The 4,096-token memory is a separate summary, not the 1,024-token one with more added, so `summary-big` loses some questions the small summary held.
 
@@ -189,7 +189,7 @@ The 4,096-token memory is a separate summary, not the 1,024-token one with more 
 
 <!-- /generated:chart:stale-and-trap -->
 
-Every arm between `floor` and `ceiling` gave more stale answers than `summary` did ([results table](#results)). That isn't because the small summary is better at tracking changes: on many questions that have a superseded answer, it said "not stated", and an abstention can't be stale. Search and the bigger summary turned most of those abstentions into right answers, and some into the old value. In many of the search arms' stale answers, one of the searches had returned the superseded value (the `decoy` pattern in the [gallery](#gallery)). Only `ceiling`, which sees every change in order, keeps stale answers low. Traps were rare in every arm.
+Every arm between `floor` and `ceiling` gave more stale answers than `summary` did ([results table](#results)). That isn't because the small summary is better at tracking changes: on many questions that have a superseded answer, it said "not stated", and an abstention can't be stale. Search turned most of those abstentions into right answers and some into the old value; the bigger summary fixed fewer. In many of the search arms' stale answers, one of the searches had returned the superseded value (the `decoy` pattern in the [gallery](#gallery)). Only `ceiling`, which sees every change in order, keeps stale answers low. Traps were rare in every arm.
 
 ### By cycle and by family
 
@@ -241,7 +241,7 @@ At cycle 0, after one compaction, the bigger summary and search score about the 
 
 <!-- /generated:families -->
 
-Search helps most where the summary does worst: `task_continuity` (the current status of a ticket or task) and `reference_resolution` (which of several candidates the team picked). It does no better than the bigger summary on `buried_constraint` and `entity_confusion`, where the answer is a rule buried among others or one of several similar names. On `conditional_scope`, both search arms score above `ceiling`. These are point estimates with no intervals; a family has about an eighth of the questions, so small differences between arms within a family shouldn't be read as real.
+Search helps most where the summary does worst: `task_continuity` (the current status of a ticket or task) and `reference_resolution` (which of several candidates the team picked). It scores below the bigger summary on `buried_constraint` and level with it on `entity_confusion`, families where the answer is a rule buried among others or one of several similar names. On `conditional_scope`, both search arms score above `ceiling`. These are point estimates with no intervals; a family has about an eighth of the questions, so small differences between arms within a family shouldn't be read as real.
 
 ### How noisy summary state is
 
@@ -347,11 +347,11 @@ On the questions both models answered:
 
 <!-- /generated:second-model -->
 
-`claude-sonnet-5-5` ran four arms at cycle 4 only, one question per family per case. It decides no hypothesis, but it shows the same shape: search far above the summary alone and above the bigger summary. On the questions both models answered, Sonnet searched more often under the neutral prompt and scored higher with search, while the two scored about the same on the summary alone. The nudge didn't help Sonnet either. It cost roughly twenty times as much per question as Haiku. At 384 questions per arm it supports comparisons between arms, not per-family conclusions.
+`claude-sonnet-5-5` ran four arms at cycle 4 only, one question per family per case. It decides no hypothesis, but it shows the same shape: search far above the summary alone and above the bigger summary. On the questions both models answered, Sonnet searched more often under the neutral prompt and scored higher with search, while the two scored about the same on the summary alone. Unlike on Haiku, the nudge didn't raise Sonnet's score. Sonnet cost far more per question than Haiku. At 384 questions per arm it supports comparisons between arms, not per-family conclusions.
 
 ## Gallery
 
-Real traces from the main run, one per pattern, each picked from candidates that a mechanical rule finds ([how](docs/gallery.md)). GitHub can't open a line inside a gzipped file, so each link names its line; `gzip -dc <file> | sed -n <line>p` prints it. The same gallery is in [results/gallery.md](results/gallery.md).
+Five traces, one per pattern, chosen by mechanical rules ([how](docs/gallery.md)). GitHub can't open a line inside a gzipped file, so each link names its line; `gzip -dc <file> | sed -n <line>p` prints it.
 
 <!-- generated:gallery -->
 
@@ -622,9 +622,9 @@ Description:
 
 ## The tool
 
-`backread` is a small command that searches a Claude Code session's transcript from before its last compaction, with the same search module and caps as the experiment. A [Claude Code plugin](docs/plugin.md) bundles it with a short skill and a hook that adds one line to the context after each compaction. In [one real compacted session](docs/trial-session.md) on Claude Code 2.1.327, the agent read that line, searched once, and recovered details the summary had dropped on purpose.
+`backread` is a small command that searches a Claude Code session's transcript from before its last compaction, with the same search module and per-search caps as the experiment. A [Claude Code plugin](docs/plugin.md) bundles it with a short skill and a hook that adds one line to the context after each compaction. In [one real compacted session](docs/trial-session.md) on Claude Code 2.1.327, the agent read that line, searched once, and recovered details the summary had dropped on purpose. That session's line used `search-nudged`'s wording.
 
-The arm to ship is `search`: tell the agent the search exists, without telling it the summary may be wrong. The nudge's small score gain on Haiku didn't hold on Sonnet, didn't reduce stale answers, and cost more per correct answer.
+The best search arm to ship in the tool is `search`: tell the agent the search exists, without telling it the summary may be wrong. The nudge's small score gain on Haiku didn't hold on Sonnet, didn't reduce stale answers, and cost more per correct answer.
 
 Claude Code's own summary already includes, near its end, a line pointing at the raw transcript file, so an agent without the plugin can read that file to recover details. No arm here measures that route: the reader has no file access.
 
@@ -642,6 +642,6 @@ Claude Code's own summary already includes, near its end, a line pointing at the
 ## Next steps
 
 - **A Claude Code control arm:** the reader gets the raw transcript file Claude Code's summary points to, instead of `backread`, to see whether the plugin adds anything.
-- **Search that shows what came later.** Most of what search gets wrong is a superseded value. Returning each excerpt's position in the conversation, or the later turns that mention the same thing, might let the reader see the change.
+- **Search that shows what came later.** On questions whose facts changed, many of search's wrong answers are the superseded value. Returning each excerpt's position in the conversation, or the later turns that mention the same thing, might let the reader see the change.
 - **A long task, not a quiz.** Measure whether an agent searches when it needs to during real work, where nothing tells it a question is coming.
 - **Other compactors and untrimmed memories,** to see whether search's lead holds against a better summary.

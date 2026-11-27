@@ -199,9 +199,11 @@ def _total(arms: dict[str, Any]) -> str:
     return f"${sum(a['usd_total'] for a in arms.values()):.2f}"
 
 
+MAIN_SPEND = "Main run (pilot included)"
+
 SPEND_PARTS = (
     ("memories-", "Memories (compactor calls)"),
-    ("main-", "Main run (pilot included)"),
+    ("main-", MAIN_SPEND),
     ("summary-rerun-", "Second `summary` run"),
     ("second-model-", "Second model"),
 )
@@ -230,13 +232,14 @@ def _spend(sources: Sources) -> list[str]:
         "The ledger counts every paid call; the cost table counts only the requests saved in"
         " each run's traces.",
     ]
-    main = parts["Main run (pilot included)"]
-    if main and sources.summary.get("main"):
-        ledgered = sum(e.usd for e in main)
-        traced = sum(a["usd_total"] for a in sources.summary["main"]["arms"].values())
+    if main := parts[MAIN_SPEND]:
+        gap = sum(e.usd for e in main) - sum(
+            a["usd_total"] for a in sources.summary["main"]["arms"].values()
+        )
+        side = "above" if gap >= 0 else "below"
         lines.append(
-            f"The main run's ledger total is ${ledgered - traced:.2f} above its traced reader"
-            f" cost (${traced:.2f})."
+            f"The main run's ledger total is ${abs(gap):.2f} {side} its traced reader cost"
+            f" ({_total(sources.summary['main']['arms'])})."
         )
     bounded = sum(e.upper_bound for e in sources.ledger)
     if bounded:
