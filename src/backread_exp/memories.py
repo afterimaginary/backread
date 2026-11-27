@@ -1,0 +1,300 @@
+"""The `memories` command: produces and saves the compacted memories every arm reads.
+
+    uv run python -m backread_exp memories --cases 3 --budget 1024 --estimate
+    uv run python -m backread_exp memories --cases 3 --budget 1024 --max-usd 0.10
+
+It takes the first `--cases` cases in case order, runs `sectioned-summary` over each case's cycles
+at one budget (`backread_exp.compact`) and writes each memory to
+`data/memories/<budget>/<case id>/<cycle>.json` as soon as it is made, with its `cl100k_base` token
+count, the compactor's usage and the compactor's artifact. Memories already on disk are skipped,
+so a rerun is a no-op and an interrupted run picks up where it stopped: a case resumes at its
+first missing cycle, from the saved artifact of the cycle before.
+
+`--estimate` prints the projected tokens and dollars for the memories still to make and calls
+nothing. A paid run prints the same estimate first, then makes every call through a
+`cost.GuardedProvider`, so each one is capped by `--max-usd` and the project cap and logged in the
+ledger.
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+from collections.abc import Callable, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import TextIO
+
+from compactbench.contracts import CompactionArtifact
+from compactbench.providers import Provider
+from compactbench.rendering import render_turns
+from compactbench.tokens import count_tokens
+
+from backread_exp.arms import MemoryFiles
+from backread_exp.compact import (
+    BUDGETS,
+    COMPACTOR_MODEL,
+    CompactorAnthropicProvider,
+    Memory,
+    produce_memories,
+)
+from backread_exp.cost import (
+    REPO_ROOT,
+    Assumptions,
+    Estimate,
+    GuardedProvider,
+    SpendError,
+    SpendGuard,
+    Tokens,
+    add_max_usd_argument,
+    estimate,
+)
+from backread_exp.dataset import Case, compactbench_turns, load_practice
+from backread_exp.sample import ordered_cases
+
+COMPACT_OVERHEAD_TOKENS = 200
+"""The compactor's prompt beyond the turns and the previous summary, in `cl100k_base` tokens.
+The allowance CompactBench's own estimator makes."""
+
+DEFAULT_CONCURRENCY = 4
+"""Cases compacted at once. A case's cycles always run in order."""
+
+
+@dataclass(frozen=True, slots=True)
+class Todo:
+    """What is left to make for one case: its cycles from `start` on."""
+
+    case: Case
+    start: int
+    previous: CompactionArtifact | None
+    """The saved artifact of the cycle before `start`; `None` when starting at cycle 0."""
+
+    @property
+    def cycles(self) -> int:
+        return len(self.case.cycles) - self.start
+
+
+def todo(case: Case, budget: int, files: MemoryFiles) -> Todo | None:
+    """What is left of `case` at `budget`, or `None` when every cycle is saved.
+
+    The chain resumes at the first missing cycle. Any later cycle already saved is made again,
+    since it was compacted from a chain that no longer holds.
+    """
+    for position, cycle in enumerate(case.cycles):
+        if not files.path(case.case_id, budget, cycle.index).exists():
+            if position == 0:
+                return Todo(case, 0, None)
+            before = case.cycles[position - 1].index
+            return Todo(case, position, load_artifact(files.path(case.case_id, budget, before)))
+    return None
+
+
+def save_memory(memory: Memory, files: MemoryFiles) -> Path:
+    """Write `memory` as JSON, whole or not at all."""
+    path = files.path(memory.case_id, memory.budget, memory.cycle)
+    record = {
+        "case_id": memory.case_id,
+        "cycle": memory.cycle,
+        "budget": memory.budget,
+        "model": COMPACTOR_MODEL,
+        "text": memory.text,
+        "tokens": memory.tokens,
+        "calls": memory.calls,
+        "usage": asdict(memory.usage),
+        "artifact": memory.artifact.model_dump(mode="json", by_alias=True),
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".json.partial")
+    partial.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(partial, path)
+    return path
+
+
+def load_artifact(path: Path) -> CompactionArtifact:
+    """The compactor artifact saved with a memory."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    return CompactionArtifact.model_validate(record["artifact"])
+
+
+def estimate_memories(
+    todos: Sequence[Todo], budget: int, assumptions: Assumptions | None = None
+) -> Estimate:
+    """Projected tokens and dollars for the compactor calls `todos` need, one per cycle.
+
+    The projection CompactBench's own estimator makes: each call reads the cycle's new turns, the
+    previous summary at its full budget after cycle 0, and the prompt's fixed text, and writes a
+    summary of the full budget. Counts are converted from `cl100k_base` to Haiku's tokens.
+    Thinking is billed as output too, so the real output may run higher; the pilot's measured
+    usage replaces this.
+    """
+    ratio = (assumptions or Assumptions()).tokenizer_ratio
+    requests: list[Tokens] = []
+    for item in todos:
+        for position in range(item.start, len(item.case.cycles)):
+            turns = render_turns(compactbench_turns(item.case.cycles[position].turns))
+            summary = budget if position > 0 else 0
+            prompt = count_tokens(turns) + summary + COMPACT_OVERHEAD_TOKENS
+            requests.append(Tokens(input=prompt * ratio, output=budget * ratio))
+    return estimate(COMPACTOR_MODEL, requests)
+
+
+async def produce(
+    todos: Sequence[Todo],
+    *,
+    budget: int,
+    provider: Provider,
+    files: MemoryFiles,
+    concurrency: int = DEFAULT_CONCURRENCY,
+    on_saved: Callable[[Memory], None] = lambda memory: None,
+) -> int:
+    """Make and save every memory `todos` need; return how many were saved.
+
+    Up to `concurrency` cases run at once. The first error stops the rest; every memory saved
+    before it stays on disk.
+    """
+    limit = asyncio.Semaphore(concurrency)
+    saved = 0
+
+    async def one(item: Todo) -> None:
+        nonlocal saved
+        async with limit:
+            memories = produce_memories(
+                item.case,
+                budget=budget,
+                provider=provider,
+                start=item.start,
+                previous=item.previous,
+            )
+            async for memory in memories:
+                save_memory(memory, files)
+                saved += 1
+                on_saved(memory)
+
+    try:
+        async with asyncio.TaskGroup() as group:
+            for item in todos:
+                group.create_task(one(item))
+    except ExceptionGroup as errors:
+        if len(errors.exceptions) == 1:
+            raise errors.exceptions[0] from None
+        raise
+    return saved
+
+
+# The command.
+
+
+def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:  # pyright: ignore[reportPrivateUsage]
+    parser = commands.add_parser(
+        "memories",
+        help="produce the compacted memories the arms read",
+        description="Run sectioned-summary over the first N cases in case order and save each "
+        "memory under data/memories/. Memories already saved are skipped.",
+    )
+    parser.add_argument(
+        "--cases", type=_positive_int, required=True, help="how many cases, in case order"
+    )
+    parser.add_argument(
+        "--budget", type=int, choices=BUDGETS, required=True, help="memory budget in tokens"
+    )
+    parser.add_argument(
+        "--estimate",
+        action="store_true",
+        help="print the projected tokens and dollars and call nothing",
+    )
+    add_max_usd_argument(parser, required=False)
+    parser.add_argument(
+        "--concurrency",
+        type=_positive_int,
+        default=DEFAULT_CONCURRENCY,
+        help=f"cases compacted at once (default {DEFAULT_CONCURRENCY})",
+    )
+    parser.set_defaults(command=command)
+
+
+def command(
+    args: argparse.Namespace,
+    *,
+    provider_factory: Callable[[], Provider] = CompactorAnthropicProvider,
+    repo: Path = REPO_ROOT,
+    files: MemoryFiles | None = None,
+    out: TextIO = sys.stdout,
+) -> int:
+    """Run `memories` with parsed `args`; return the exit status.
+
+    `provider_factory` builds the provider each paid call goes to, inside the guard.
+    """
+    files = files or MemoryFiles()
+    budget: int = args.budget
+    cases = select_cases(args.cases)
+    todos = [item for case in cases if (item := todo(case, budget, files)) is not None]
+    projected = estimate_memories(todos, budget)
+    print_estimate(out, cases=len(cases), todos=todos, budget=budget, projected=projected)
+    if args.estimate or not todos:
+        return 0
+    if args.max_usd is None:
+        print("memories: a paid run needs --max-usd", file=sys.stderr)
+        return 2
+    run_id = f"memories-{budget}-{len(cases)}-cases"
+
+    def report(memory: Memory) -> None:
+        print(
+            f"  {memory.case_id} cycle {memory.cycle}: {memory.tokens:,} tokens "
+            f"(used {memory.usage.input:,} in, {memory.usage.output:,} out)",
+            file=out,
+        )
+
+    try:
+        with SpendGuard(run_id, max_usd=args.max_usd, repo=repo) as guard:
+            provider = GuardedProvider(provider_factory(), guard)
+            try:
+                saved = asyncio.run(
+                    produce(
+                        todos,
+                        budget=budget,
+                        provider=provider,
+                        files=files,
+                        concurrency=args.concurrency,
+                        on_saved=report,
+                    )
+                )
+            finally:
+                print(
+                    f"Run {run_id!r} has spent ${guard.run_spent:.4f}; "
+                    f"project total ${guard.project_spent:.4f}.",
+                    file=out,
+                )
+    except SpendError as error:
+        print(f"memories: stopped: {error}", file=sys.stderr)
+        return 1
+    print(f"Saved {saved} memories.", file=out)
+    return 0
+
+
+def select_cases(count: int) -> list[Case]:
+    """The first `count` cases in case order."""
+    cases = ordered_cases(load_practice())
+    if count > len(cases):
+        raise SystemExit(f"memories: --cases {count}, but the suite has {len(cases)} cases")
+    return cases[:count]
+
+
+def print_estimate(
+    out: TextIO, *, cases: int, todos: Sequence[Todo], budget: int, projected: Estimate
+) -> None:
+    print(
+        f"Memories: sectioned-summary on {COMPACTOR_MODEL}, budget {budget:,} tokens\n"
+        f"  cases: {cases} ({len(todos)} with memories to make)   "
+        f"compactor calls: {sum(item.cycles for item in todos)}\n"
+        f"  estimate: {projected.input:,.0f} input tokens, {projected.output:,.0f} output tokens, "
+        f"${projected.usd:.4f}",
+        file=out,
+    )
+
+
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {value}")
+    return value

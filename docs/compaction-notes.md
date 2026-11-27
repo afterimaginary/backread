@@ -32,11 +32,21 @@ The stub returns summaries longer than either budget, so these memories show the
 - The runner always runs its reader on every question after every cycle: 714 extra calls over the suite, which this experiment would throw away because it has its own reader.
 - CompactBench's Anthropic provider reads its key only from `COMPACTBENCH_ANTHROPIC_API_KEY`. This project builds its client with a bare `anthropic.Anthropic()` so it resolves credentials itself (an API key or an `ant auth login` profile), and the CLI can't do that.
 
-## What the memory producer needs (Milestone 1)
+## The `memories` command
 
-- **Its own credentials, CompactBench's request handling.** CompactBench's `AnthropicProvider` can't be used as is, for the credentials reason above, but its `complete` should be kept: it raises `max_tokens` to at least 1,024, retries transient and overload errors with backoff, and raises when thinking uses up `max_tokens` before any text. The simplest way is a subclass that overrides only `__init__` to set `self._client = anthropic.AsyncAnthropic().with_options(max_retries=0)` and `self._max_retries = 1`. That relies on private attributes, which the exact CompactBench pin makes safe. `produce_memories` takes any provider, so nothing else changes.
-- **Spend guard.** Paid compactor calls go through `backread_exp.cost.GuardedProvider`, which caps and logs each request. It refuses an `AnthropicProvider` that would retry a request that may have been billed: with `max_retries=1` CompactBench retries only 429s, and the SDK client's own retries (which include timeouts) must be off. `GuardedProvider` retries server errors other than 504 itself, with one guarded call per attempt.
-- **Not checked yet: a real call.** Whether that client picks up the `ant auth login` profile, and what Haiku's summaries actually look like at each budget, need a paid call. This spike made none; the first real memories come from the pilot.
+```
+uv run python -m backread_exp memories --cases 3 --budget 1024 --estimate
+uv run python -m backread_exp memories --cases 3 --budget 1024 --max-usd 0.10
+```
+
+It takes the first `--cases` cases in case order (PLAN.md, `backread_exp.sample`) and produces every memory at one budget (`backread_exp.memories`).
+
+- **Files.** Each memory is written as soon as it is made, to `data/memories/<budget>/<case id>/<cycle>.json`: the rendered `text` the arms read, its `cl100k_base` `tokens`, the compactor's `calls` and `usage` (input, cache write, cache read and output tokens), and the compactor's `artifact`, which the next cycle's request carries.
+- **Reruns.** Memories already saved are skipped, so a rerun calls nothing. A case cut off part way resumes at its first missing cycle, from the saved artifact of the cycle before, so the chain is the same as an uninterrupted run's.
+- **Estimate.** `--estimate` prints the projected tokens and dollars for the memories still to make and calls nothing; a paid run prints the same estimate first. The projection is CompactBench's own (below): each call reads the cycle's new turns, the previous summary at its full budget, and 200 tokens of prompt, and writes the full budget. It is converted to Haiku's tokens with the estimator's tokenizer ratio (1.3). For all 48 cases that is about $0.60 at 1,024 tokens and $1.15 at 4,096; the first 3 cases in case order come to about $0.04 and $0.07.
+- **Credentials, CompactBench's request handling.** CompactBench's `AnthropicProvider` reads its key only from its own variable, so `compact.CompactorAnthropicProvider` overrides only `__init__`: a bare `anthropic.AsyncAnthropic(max_retries=0)`, which resolves credentials itself (an API key or an `ant auth login` profile), and `max_retries=1`. Its `complete` is kept: it raises `max_tokens` to at least 1,024, and raises when thinking uses up `max_tokens` before any text. That relies on private attributes, which the exact CompactBench pin makes safe.
+- **Spend guard.** Every paid call goes through `cost.GuardedProvider` under a `SpendGuard` for the run `memories-<budget>-<cases>-cases`, so `--max-usd` (required for a paid run) and the project cap both apply and each call lands in the ledger. `GuardedProvider` refuses an `AnthropicProvider` that would retry a request that may have been billed: with `max_retries=1` CompactBench retries only 429s, and the SDK client's own retries (which include timeouts) are off. `GuardedProvider` retries server errors other than 504 itself, with one guarded call per attempt. A refused call stops the run; every memory saved before it stays.
+- **Not checked yet: a real call.** What Haiku's summaries actually look like at each budget, and its real output tokens per memory (thinking included), come from the first paid run.
 
 ## Defaults the compactor runs at
 

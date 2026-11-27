@@ -28,7 +28,7 @@ async def main(case_index: int) -> None:
     print(f"case {case.case_id}, {len(case.cycles)} cycles")
     for budget in BUDGETS:
         provider = MockProvider(responses=stub_summaries(len(case.cycles)))
-        memories = await produce_memories(case, budget=budget, provider=provider)
+        memories = [m async for m in produce_memories(case, budget=budget, provider=provider)]
         print(f"\nbudget {budget:,}: {len(provider.calls)} compactor calls")
         for memory in memories:
             first = memory.text.splitlines()[1]

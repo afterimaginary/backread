@@ -1,0 +1,279 @@
+"""The `memories` command saves one file per cycle, skips what is saved, estimates for free and
+pays only through the spend guard.
+
+Integration tests: loading a case needs tiktoken's `cl100k_base` file, so these run under
+`make verify`. Every model call goes to CompactBench's `MockProvider`; nothing is paid for.
+"""
+
+import asyncio
+import io
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+from compactbench.providers import CompletionRequest, CompletionResponse, Provider
+from compactbench.providers.mock import MockProvider
+from compactbench.runner.estimate import estimate_run
+from compactbench.scenarios import expand_suite, get_suite
+
+from backread_exp import cli
+from backread_exp.arms import MemoryFiles
+from backread_exp.compact import COMPACTOR_MODEL
+from backread_exp.cost import Assumptions, Ledger
+from backread_exp.dataset import SUITE, Case, load_practice
+from backread_exp.memories import (
+    command,
+    estimate_memories,
+    load_artifact,
+    produce,
+    todo,
+)
+from backread_exp.sample import ordered_cases
+
+pytestmark = pytest.mark.integration
+
+BUDGET = 1024
+
+
+def stub_summaries(cycles: range = range(5)) -> list[str]:
+    return [f"- case fact from cycle {c}\n- another fact {c}" for c in cycles]
+
+
+class NoCalls(Provider):
+    """Fails the test if any request is made."""
+
+    key = "no-calls"
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        raise AssertionError("no model call was expected")
+
+
+def first_case() -> Case:
+    return ordered_cases(load_practice())[0]
+
+
+def run(argv: list[str], **kwargs: object) -> tuple[int, str]:
+    args = cli.parser().parse_args(["memories", *argv])
+    out = io.StringIO()
+    status = command(args, out=out, **kwargs)  # pyright: ignore[reportArgumentType]
+    return status, out.getvalue()
+
+
+def produce_case(case: Case, files: MemoryFiles, provider: Provider) -> int:
+    item = todo(case, BUDGET, files)
+    assert item is not None
+    return asyncio.run(produce([item], budget=BUDGET, provider=provider, files=files))
+
+
+def frozen_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (
+        ["init", "-q"],
+        ["commit", "-q", "--allow-empty", "-m", "plan"],
+        ["tag", "plan-frozen"],
+    ):
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "tag.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                *args,
+            ],
+            check=True,
+            capture_output=True,
+        )
+    return repo
+
+
+def test_saves_one_file_per_cycle(tmp_path: Path) -> None:
+    case = first_case()
+    files = MemoryFiles(tmp_path / "memories")
+
+    saved = produce_case(case, files, MockProvider(responses=stub_summaries()))
+
+    assert saved == 5
+    for cycle in range(5):
+        path = files.path(case.case_id, BUDGET, cycle)
+        assert path == tmp_path / "memories" / "1024" / case.case_id / f"{cycle}.json"
+        record = json.loads(path.read_text())
+        assert record["case_id"] == case.case_id
+        assert record["cycle"] == cycle
+        assert record["budget"] == BUDGET
+        assert record["model"] == COMPACTOR_MODEL
+        assert f"case fact from cycle {cycle}" in record["text"]
+        assert 0 < record["tokens"] <= BUDGET
+        assert record["calls"] == 1
+        assert record["usage"]["input"] > 0
+        assert record["usage"]["output"] > 0
+        assert set(record["usage"]) == {"input", "cache_write", "cache_read", "output"}
+        # The arms read the same file.
+        assert files.memory(case.case_id, BUDGET, cycle) == record["text"]
+        assert f"case fact from cycle {cycle}" in load_artifact(path).summary_text
+
+
+def test_a_rerun_is_a_no_op(tmp_path: Path) -> None:
+    case = first_case()
+    files = MemoryFiles(tmp_path / "memories")
+    produce_case(case, files, MockProvider(responses=stub_summaries()))
+    before = {p: p.read_bytes() for p in files.root.rglob("*.json")}
+
+    status, out = run(
+        ["--cases", "1", "--budget", "1024", "--max-usd", "1"],
+        files=files,
+        provider_factory=NoCalls,
+        repo=tmp_path / "no-repo",
+    )
+
+    assert status == 0
+    assert "compactor calls: 0" in out
+    assert todo(case, BUDGET, files) is None
+    assert {p: p.read_bytes() for p in files.root.rglob("*.json")} == before
+
+
+def test_an_interrupted_case_resumes_at_its_first_missing_cycle(tmp_path: Path) -> None:
+    case = first_case()
+    whole = MemoryFiles(tmp_path / "whole")
+    produce_case(case, whole, MockProvider(responses=stub_summaries()))
+    resumed = MemoryFiles(tmp_path / "resumed")
+    produce_case(case, resumed, MockProvider(responses=stub_summaries()))
+    for cycle in (3, 4):
+        resumed.path(case.case_id, BUDGET, cycle).unlink()
+
+    item = todo(case, BUDGET, resumed)
+    assert item is not None
+    assert item.start == 3
+    assert item.previous == load_artifact(resumed.path(case.case_id, BUDGET, 2))
+    provider = MockProvider(responses=stub_summaries(range(3, 5)))
+    assert produce_case(case, resumed, provider) == 2
+
+    assert len(provider.calls) == 2
+    assert "case fact from cycle 2" in provider.calls[0].prompt
+    for cycle in range(5):
+        assert (
+            resumed.path(case.case_id, BUDGET, cycle).read_bytes()
+            == whole.path(case.case_id, BUDGET, cycle).read_bytes()
+        )
+
+
+def test_estimate_calls_nothing_and_prints_dollars(tmp_path: Path) -> None:
+    files = MemoryFiles(tmp_path / "memories")
+
+    status, out = run(
+        ["--cases", "2", "--budget", "4096", "--estimate"],
+        files=files,
+        provider_factory=NoCalls,
+        repo=tmp_path / "no-repo",
+    )
+
+    assert status == 0
+    assert "compactor calls: 10" in out
+    assert "$" in out
+    assert not files.root.exists()
+
+
+def test_estimate_counts_only_memories_still_to_make(tmp_path: Path) -> None:
+    case = first_case()
+    files = MemoryFiles(tmp_path / "memories")
+    produce_case(case, files, MockProvider(responses=stub_summaries()))
+    files.path(case.case_id, BUDGET, 4).unlink()
+
+    _, out = run(["--cases", "2", "--budget", "1024", "--estimate"], files=files)
+
+    assert "cases: 2 (2 with memories to make)   compactor calls: 6" in out
+
+
+@pytest.mark.parametrize("budget", [1024, 4096])
+def test_estimate_is_compactbenchs_projection_in_haiku_tokens(budget: int) -> None:
+    cases = load_practice()[:2]
+    todos = [
+        item for case in cases if (item := todo(case, budget, MemoryFiles(Path("/nonexistent"))))
+    ]
+    ours = estimate_memories(todos, budget)
+
+    theirs = estimate_run(
+        expand_suite(get_suite(SUITE))[:2],
+        provider_key="anthropic",
+        model=COMPACTOR_MODEL,
+        reader_provider_key="anthropic",
+        reader_model=COMPACTOR_MODEL,
+        budget_tokens=budget,
+        controls=False,
+    ).compactor
+
+    ratio = Assumptions().tokenizer_ratio
+    assert ours.requests == theirs.calls == 10
+    assert ours.input == pytest.approx(theirs.input_tokens * ratio)
+    assert ours.output == pytest.approx(theirs.output_tokens * ratio)
+    assert ours.usd > 0
+
+
+def test_paid_calls_go_through_the_spend_guard(tmp_path: Path) -> None:
+    repo = frozen_repo(tmp_path)
+    files = MemoryFiles(tmp_path / "memories")
+    case = first_case()
+
+    status, out = run(
+        ["--cases", "1", "--budget", "1024", "--max-usd", "1"],
+        files=files,
+        provider_factory=lambda: MockProvider(responses=stub_summaries()),
+        repo=repo,
+    )
+
+    assert status == 0, out
+    assert "Saved 5 memories." in out
+    entries = Ledger(repo / "results" / "ledger.jsonl").entries()
+    assert len(entries) == 5
+    assert {e.run_id for e in entries} == {"memories-1024-1-cases"}
+    assert all(e.model == COMPACTOR_MODEL and e.usd > 0 for e in entries)
+    saved = [json.loads(files.path(case.case_id, BUDGET, c).read_text()) for c in range(5)]
+    assert [e.input_tokens for e in entries] == [m["usage"]["input"] for m in saved]
+
+
+def test_the_run_cap_stops_before_any_call(tmp_path: Path) -> None:
+    repo = frozen_repo(tmp_path)
+    files = MemoryFiles(tmp_path / "memories")
+
+    status, _ = run(
+        ["--cases", "1", "--budget", "1024", "--max-usd", "0.0001"],
+        files=files,
+        provider_factory=NoCalls,
+        repo=repo,
+    )
+
+    assert status == 1
+    assert not files.root.exists()
+    assert Ledger(repo / "results" / "ledger.jsonl").entries() == []
+
+
+def test_paid_calls_need_the_plan_frozen_tag(tmp_path: Path) -> None:
+    files = MemoryFiles(tmp_path / "memories")
+
+    status, _ = run(
+        ["--cases", "1", "--budget", "1024", "--max-usd", "1"],
+        files=files,
+        provider_factory=NoCalls,
+        repo=tmp_path,
+    )
+
+    assert status == 1
+    assert not files.root.exists()
+
+
+def test_a_paid_run_needs_max_usd(tmp_path: Path) -> None:
+    status, _ = run(
+        ["--cases", "1", "--budget", "1024"], files=MemoryFiles(tmp_path), provider_factory=NoCalls
+    )
+
+    assert status == 2

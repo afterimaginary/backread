@@ -52,7 +52,7 @@ from compactbench.providers import (
 )
 from compactbench.providers.anthropic import MIN_MAX_TOKENS as ANTHROPIC_MIN_MAX_TOKENS
 
-from backread_exp.compact import BUDGETS
+from backread_exp.compact import BUDGETS, response_usage
 from backread_exp.model import Effort, Model, Reply, Usage, retry_delay
 
 PROJECT_CAP_USD = 100.0
@@ -583,16 +583,7 @@ class GuardedProvider(Provider):
                     request.model, prompt_tokens=bound, max_output_tokens=max_output
                 ) as call:
                     response = await self.inner.complete(request)
-                    # CompactBench's Anthropic provider reports the uncached input as
-                    # `prompt_tokens` and the cache counts in `raw`.
-                    call.record(
-                        Usage(
-                            input=response.prompt_tokens,
-                            cache_write=int(response.raw.get("cache_creation_input_tokens") or 0),
-                            cache_read=int(response.raw.get("cache_read_input_tokens") or 0),
-                            output=response.completion_tokens,
-                        )
-                    )
+                    call.record(response_usage(response))
                 return response
             except anthropic.InternalServerError as error:
                 # 429s are already retried inside CompactBench's provider.
@@ -605,12 +596,16 @@ class GuardedProvider(Provider):
 # The run cap on the command line.
 
 
-def add_max_usd_argument(parser: argparse.ArgumentParser) -> None:
-    """Add the required `--max-usd` every paid command takes. It caps the run, never the project."""
+def add_max_usd_argument(parser: argparse.ArgumentParser, *, required: bool = True) -> None:
+    """Add the `--max-usd` every paid command takes. It caps the run, never the project.
+
+    A command that can also run without paying (such as an estimate) passes `required=False` and
+    must refuse to pay when it is missing.
+    """
     parser.add_argument(
         "--max-usd",
         type=_max_usd,
-        required=True,
+        required=required,
         help=f"hard spend cap for this run in US dollars (the project cap, ${PROJECT_CAP_USD:.0f}, "
         "also applies)",
     )

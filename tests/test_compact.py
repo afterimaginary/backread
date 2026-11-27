@@ -14,10 +14,17 @@ from compactbench.providers.mock import MockProvider
 from compactbench.runner.cycle import execute_cycle
 from compactbench.scenarios import expand_suite, get_suite
 
-from backread_exp.compact import BUDGETS, COMPACTOR_MODEL, produce_memories
-from backread_exp.dataset import SUITE, load_practice
+from backread_exp.compact import BUDGETS, COMPACTOR_MODEL, Memory, produce_memories
+from backread_exp.dataset import SUITE, Case, load_practice
 
 pytestmark = pytest.mark.integration
+
+
+def collect(case: Case, budget: int, provider: MockProvider) -> list[Memory]:
+    async def every_memory() -> list[Memory]:
+        return [m async for m in produce_memories(case, budget=budget, provider=provider)]
+
+    return asyncio.run(every_memory())
 
 
 def stub_summaries(facts: int = 2000) -> list[str]:
@@ -30,12 +37,17 @@ def test_one_memory_per_cycle_within_budget(budget: int) -> None:
     case = load_practice()[0]
     provider = MockProvider(responses=stub_summaries())
 
-    memories = asyncio.run(produce_memories(case, budget=budget, provider=provider))
+    memories = collect(case, budget, provider)
 
     assert [m.cycle for m in memories] == [0, 1, 2, 3, 4]
     assert len(provider.calls) == 5
     assert all(call.model == COMPACTOR_MODEL for call in provider.calls)
     assert all(0 < m.tokens <= budget for m in memories)
+    # Each memory carries its own cycle's compactor call and nothing else.
+    assert all(m.calls == 1 for m in memories)
+    assert [m.usage.input for m in memories] == [
+        max(1, len(call.prompt) // 4) for call in provider.calls
+    ]
     assert all(f"cycle {m.cycle} fact 0" in m.text for m in memories)
     # Later requests never carry the earlier turns.
     first_turn = case.cycles[0].turns[0].content
@@ -49,7 +61,7 @@ def test_matches_compactbench_runner(budget: int, facts: int) -> None:
     """Same compactor prompts and the same memory text as CompactBench's own cycle runner."""
     case = load_practice()[0]
     ours = MockProvider(responses=stub_summaries(facts))
-    memories = asyncio.run(produce_memories(case, budget=budget, provider=ours))
+    memories = collect(case, budget, ours)
 
     generated = expand_suite(get_suite(SUITE))[0]
     assert generated.case_id == case.case_id
