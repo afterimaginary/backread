@@ -5,12 +5,14 @@ The main run asked every main-set question for all 48 cases in all six arms on `
 | | Main run (the 10,146 after the pilot) | Second `summary` run |
 | --- | --- | --- |
 | Run | `results/runs/main-claude-haiku-5-5` | `results/runs/summary-rerun-claude-haiku-5-5` |
-| Ran | 05:51 to 06:45 UTC | 06:46 to 06:52 UTC |
+| Ran | 2026-11-27, 05:51 to 06:45 UTC | 2026-11-27, 06:46 to 06:52 UTC |
 | Estimate printed before the run | $12.44 still to run ($13.37 for the whole run, pilot included) | $0.55 |
 | Run cap | `--max-usd 19.62`: 1.5x the sized $12.54, plus the pilot's $0.805 the cap already counts | `--max-usd 0.84` (1.5x the estimate, rounded up) |
 | Measured (sum of the traces) | $12.430 | $0.554 |
 | Billed (the ledger) | $12.430 | $0.554 |
 | Measured / estimate | 1.00 | 1.00 |
+
+The issue's first figure, about $11.50, came before the pilot. Sizing after the pilot projected $12.54 for the questions still to run ([sizing](pilot.md#projected-core-grid)), and the main run's cap was set from that figure, as sizing settled. The memories for the 45 cases after the pilot's were made after the sizing (#22), so the sizing assumed their length, while the printed estimate counted the saved memories and came to $12.44. A cap from the printed figure would have been $19.47 instead of $19.62. Neither cap was approached.
 
 The whole main run, pilot included, cost $13.23. With the second `summary` run, the project ledger now holds $20.73.
 
