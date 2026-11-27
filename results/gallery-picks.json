@@ -3,7 +3,7 @@
     "pattern": "rescued",
     "trace": "main-claude-haiku-5-5/traces.jsonl.gz:161",
     "picked": "The first candidate where `summary` said \"not stated\", the 1,024-token memory shows no line, and `search` searched once, getting back the correct answer and no stale or trap value.",
-    "why": "The summary dropped the blocker, so `summary` could only say \"not stated\", while one search on the ticket id brought back the turn that named it."
+    "why": "The summary kept that OPS-3395 was blocked but dropped what it was waiting on, so `summary` could only say \"not stated\", while one search on the ticket id brought back the turn that named the blocker."
   },
   {
     "pattern": "decoy",
@@ -21,12 +21,12 @@
     "pattern": "big-summary-won",
     "trace": "main-claude-haiku-5-5/traces.jsonl.gz:8530",
     "picked": "The first candidate where the 4,096-token memory's line holds the correct answer, the 1,024-token memory shows no line, and `search` made no searches.",
-    "why": "The 4,096-token summary kept the processor change that the 1,024-token one dropped, and `search` answered \"not stated\" without looking, so the bigger summary won by keeping the fact, not by searching better."
+    "why": "The 1,024-token summary filed the processor as an unresolved dispute (\"Braintree (Sam Andrews) vs. reversion to Stripe (PAY-2495, Kofi Becker). Unresolved.\") on a line headed \"Payments\", which the question's words don't match, while the 4,096-token one recorded the reversion to Stripe; `search` answered \"not stated\" without looking, so the bigger summary won by keeping the outcome, not by searching better."
   },
   {
     "pattern": "nudge-fixed-stale",
     "trace": "main-claude-haiku-5-5/traces.jsonl.gz:9633",
     "picked": "The first candidate where `search` made no searches and one of `search-nudged`'s searches returned every part of the correct answer.",
-    "why": "Without the nudge the agent answered from memory with a processor that had since been replaced; with it, the agent searched three times and followed the change of plan through to the latest one."
+    "why": "The 1,024-token summary's list of confirmed choices still said \"Stripe replaces PayPal\", a line the question's words don't match, and without the nudge the agent answered Stripe without searching; with it, the agent searched three times and followed the change of plan through to Braintree."
   }
 ]

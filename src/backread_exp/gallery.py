@@ -457,9 +457,7 @@ def read_picks(path: Path) -> list[Pick]:
     picks: list[Pick] = []
     for item in data:  # pyright: ignore[reportUnknownVariableType]
         if not isinstance(item, dict) or set(item) != set(PICK_KEYS):  # pyright: ignore[reportUnknownArgumentType]
-            raise RunError(
-                f"{path}: each pick has exactly pattern, trace, picked and why: {item!r}"
-            )
+            raise RunError(f"{path}: each pick has exactly {', '.join(PICK_KEYS)}: {item!r}")
         pick = Pick(**{key: str(value) for key, value in item.items()})  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
         if pick.pattern not in PATTERNS:
             raise RunError(f"{path}: unknown pattern {pick.pattern!r}")
@@ -602,8 +600,7 @@ def render(picks: Sequence[Pick], run: MainRun, out_dir: Path) -> str:
         " one sharing the most such words, if it shares two. Each search lists the turns it"
         " returned and marks those holding a correct, stale or trap value. Each trace link names"
         " the arm and the trace's line in its run's gzipped trace file. Each entry says how it"
-        " was picked: the first of its pattern's candidates, in the order `find-traces` lists"
-        " them, that meets the stated condition.",
+        " was picked.",
         "",
     ]
     for pick, candidate in candidates:
