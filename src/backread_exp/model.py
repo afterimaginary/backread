@@ -7,6 +7,10 @@ Both build their `Reply` from a message in the API's response shape, so the fake
 client hand the rest of the harness the same objects.
 """
 
+import hashlib
+import itertools
+import json
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -217,6 +221,94 @@ def refusal_reply(category: str | None = None, usage: Usage = NO_USAGE) -> Reply
     """A scripted reply the model declined to give."""
     details = {"type": "refusal", "category": category, "explanation": None}
     return _scripted([], "refusal", usage, stop_details=details)
+
+
+FAKE_CHARS_PER_TOKEN = 3
+"""How `AnsweringFake` turns characters into tokens: roughly a Claude tokenizer on English."""
+FAKE_OUTPUT_TOKENS = 200
+FAKE_QUERY = "decision owner"
+
+
+class AnsweringFake:
+    """A fake that answers any question without a script, for running a whole grid offline.
+
+    Safe to share between threads. Offered a tool it may call, with no tool result in the
+    conversation yet, it calls the first tool once with a fixed query. Otherwise it abstains in
+    the shape the answer schema asks for: `NOT_STATED` for a string, `[]` for a list. Usage is
+    counted from characters, `FAKE_CHARS_PER_TOKEN` to a token, and with cache breakpoints it
+    acts like the API's cache: the first request with a given prefix writes it, every later one
+    reads it. So its traces show whether a run's requests would have shared their cache.
+    """
+
+    def __init__(self, name: str = "fake") -> None:
+        self.name = name
+        self.requests = 0
+        self._cached: set[str] = set()
+        self._call_ids = itertools.count(1)
+        self._lock = threading.Lock()
+
+    def complete(
+        self,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        effort: Effort,
+        cache_breakpoints: Sequence[int] = (),
+        *,
+        tool_choice: ToolChoiceParam | None = None,
+        output_schema: Mapping[str, Any] | None = None,
+    ) -> Reply:
+        with_cache_breakpoints(messages, cache_breakpoints)  # reject what the real client would
+        whole = system + _request_text(messages)
+        prefix = (
+            system + _request_text(messages[: max(cache_breakpoints) + 1])
+            if cache_breakpoints
+            else ""
+        )
+        prefix_tokens = len(prefix) // FAKE_CHARS_PER_TOKEN
+        key = hashlib.sha256(prefix.encode()).hexdigest()
+        with self._lock:
+            self.requests += 1
+            cached = key in self._cached
+            if prefix:
+                self._cached.add(key)
+            call_id = f"toolu_fake_{next(self._call_ids)}"
+        usage = Usage(
+            input=len(whole) // FAKE_CHARS_PER_TOKEN - prefix_tokens,
+            cache_write=0 if cached else prefix_tokens,
+            cache_read=prefix_tokens if cached else 0,
+            output=FAKE_OUTPUT_TOKENS,
+        )
+        may_call = tools and (tool_choice or {"type": "auto"})["type"] != "none"
+        if may_call and not _has_tool_result(messages):
+            return tool_call_reply(tools[0]["name"], {"query": FAKE_QUERY}, call_id, usage)
+        return text_reply(json.dumps({"Q1": _abstention(output_schema)}), usage)
+
+
+def _request_text(messages: Sequence[MessageParam]) -> str:
+    return json.dumps(list(messages), default=_block_param)
+
+
+def _block_param(block: object) -> object:
+    if isinstance(block, BaseModel):
+        return block.to_dict()
+    raise TypeError(f"can't serialise a {type(block).__name__}")
+
+
+def _has_tool_result(messages: Sequence[MessageParam]) -> bool:
+    return any(
+        cast(Mapping[str, object], block).get("type") == "tool_result"
+        for message in messages
+        if not isinstance(message["content"], str)
+        for block in cast(Iterable[object], message["content"])
+        if isinstance(block, dict)
+    )
+
+
+def _abstention(output_schema: Mapping[str, Any] | None) -> object:
+    """`[]` if the schema asks for a list under `Q1`, else `NOT_STATED`."""
+    properties: Mapping[str, Any] = (output_schema or {}).get("properties", {})
+    return [] if properties.get("Q1", {}).get("type") == "array" else "NOT_STATED"
 
 
 # The Anthropic client.

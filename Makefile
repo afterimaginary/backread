@@ -16,9 +16,10 @@ verify: ready
 test:
 	$(UV) run --frozen pytest -q -m ""
 
-# Prints expected tokens and dollars for the real run. Stub until the estimator lands.
+# Prints expected tokens and dollars per arm for the core grid. Counts prompts with the free
+# token-counting endpoint when credentials work, else from characters. Never makes a paid call.
 estimate:
-	@echo "estimate: no estimator yet"
+	$(UV) run --frozen python -m backread_exp estimate
 
 # Regenerates every number, table and chart in the report from saved traces. Stub until the analysis lands.
 report:
