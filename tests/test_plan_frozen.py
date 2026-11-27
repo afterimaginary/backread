@@ -61,14 +61,14 @@ def repo(tmp_path: Path) -> Path:
     repo = tmp_path / "repo"
     repo.mkdir()
     git(repo, "init", "-q")
-    top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
+    git_dir = subprocess.run(
+        ["git", "rev-parse", "--absolute-git-dir"],
         cwd=repo,
         capture_output=True,
         text=True,
         check=True,
     )
-    assert Path(top.stdout.strip()).resolve() == repo.resolve()
+    assert Path(git_dir.stdout.strip()).resolve() == (repo / ".git").resolve()
     (repo / "PLAN.md").write_text(PLAN)
     git(repo, "add", "PLAN.md")
     git(repo, "commit", "-q", "-m", "plan")
@@ -109,6 +109,35 @@ def test_fails_when_a_committed_change_is_checked_out(repo: Path) -> None:
     freeze(repo)
     (repo / "PLAN.md").write_text(PLAN.replace("# Plan", "# Plan, revised"))
     git(repo, "commit", "-q", "-am", "edit")
+    assert check(repo).returncode == 1
+
+
+def test_fails_when_a_recorded_deviation_is_removed(repo: Path) -> None:
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
+    git(repo, "commit", "-q", "-am", "deviation")
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN)
+    result = check(repo)
+    assert result.returncode == 1
+    assert "- 2026-12-01: fewer cases." in result.stdout
+
+
+def test_passes_when_deviations_are_added_after_recorded_ones(repo: Path) -> None:
+    (repo / "PLAN.md").write_text(PLAN.replace("- None yet.", "- 2026-12-01: fewer cases."))
+    git(repo, "commit", "-q", "-am", "deviation")
+    freeze(repo)
+    (repo / "PLAN.md").write_text(
+        PLAN.replace("- None yet.", "- 2026-12-01: fewer cases.\n- 2026-12-02: Sonnet at high.")
+    )
+    assert check(repo).returncode == 0
+
+
+def test_compares_against_the_tag_not_a_same_named_ref(repo: Path) -> None:
+    freeze(repo)
+    (repo / "PLAN.md").write_text(PLAN.replace("Something passes", "Something else passes"))
+    git(repo, "commit", "-q", "-am", "edit")
+    # `plan-frozen` alone would resolve to refs/plan-frozen before refs/tags/plan-frozen.
+    git(repo, "update-ref", "refs/plan-frozen", "HEAD")
     assert check(repo).returncode == 1
 
 
@@ -164,3 +193,34 @@ def test_plan_covers_every_item_the_freeze_needs() -> None:
     hypotheses = text.split("## Hypotheses", 1)[1].split("\n## ", 1)[0]
     assert len(re.findall(r"^\d\. \*\*", hypotheses, flags=re.MULTILINE)) == 4
     assert hypotheses.count("*Passes if*") == 4
+
+
+def test_plan_pins_the_values_the_issue_lists() -> None:
+    text = (ROOT / "PLAN.md").read_text(encoding="utf-8")
+    for value in [
+        # Search caps
+        "search(query, k=3, snippet_chars=500, total_chars=1600)",
+        "At most **3 calls per question**",
+        # Reader models and efforts
+        "| Main | `claude-haiku-5-5` | `high` |",
+        "| Second model | `claude-sonnet-5-5` | `medium` |",
+        # Seeds
+        "| Case order | `20261126` |",
+        "| Question sampling | `20261127` |",
+        "| Bootstrap | `20261128` |",
+        # Bootstrap
+        "1,000 resamples",
+        # Sizing rule
+        "48, then 24, then 12 cases",
+        "48, then 32, 24, 16, 12 cases",
+        "**$60**",
+    ]:
+        assert value in text, value
+    for state in ["*held*", "*missing*", "*misled*"]:
+        assert f"| {state} |" in text, state
+    gates = text.split("## Pilot", 1)[1].split("\n## ", 1)[0]
+    rows = re.findall(r"^\| (Floor|Ceiling|Usable answers|Caching|Cost) \|", gates, re.MULTILINE)
+    assert rows == ["Floor", "Ceiling", "Usable answers", "Caching", "Cost"]
+    for block in ["### System text", "### Nudge sentence", "### Search tool"]:
+        section = text.split(block, 1)[1]
+        assert "```text\n" in section.split("\n### ", 1)[0], block

@@ -20,8 +20,8 @@ The experiment's dataset is generated locally by CompactBench, which needs tikto
 
 | Command         | Does                                                                                   |
 | --------------- | -------------------------------------------------------------------------------------- |
-| `make ready`    | Lint, format check, type check and unit tests. Run it before opening a pull request.   |
-| `make verify`   | `ready`, slower integration tests, and the check that `PLAN.md` hasn't changed since it was frozen. CI runs it on every PR. |
+| `make ready`    | Lint, format check, type check, unit tests, and the check that `PLAN.md` hasn't changed since it was frozen. Run it before opening a pull request. |
+| `make verify`   | `ready` plus slower integration tests. CI runs it on every PR.                         |
 | `make test`     | The whole offline test suite, against the fake model. Needs no API key.                |
 | `make estimate` | Expected tokens and dollars for the real run. A stub for now.                          |
 | `make report`   | Regenerates the report's numbers, tables and charts from saved traces. A stub for now. |
@@ -30,7 +30,7 @@ None of these makes a paid API call. Commands that call a model print a cost est
 
 ## The frozen plan
 
-[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, only its Deviations section may change; `make verify` fails on any other edit. Record a necessary change there, with its date and reason.
+[`PLAN.md`](PLAN.md) fixes the hypotheses, prompts, seeds and gates before any paid run, and is tagged `plan-frozen`. After the tag, the only allowed change is a new entry in its Deviations section; `make ready` fails on any other edit. Record a necessary change there, with its date and reason.
 
 ## Pull requests
 
