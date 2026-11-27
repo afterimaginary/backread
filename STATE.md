@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- The run cap prices a call's prompt at twice its cl100k count (the project cap keeps the byte bound), and calls wait for others in flight instead of being refused, so 1.5x caps no longer refuse normal runs (#60)
 - Memories at both budgets for the 3 pilot cases, $0.18 spent, 1.6x the estimate ([compaction notes](docs/compaction-notes.md)) (#19)
 - Claude Code 2.1.327 transcript fixtures, scrubbed and leak-checked in CI, with the [transcript format](docs/transcript-format.md) (#29)
 - Paid calls also stop if `plan-frozen` moves: the spend guard checks it points at the freeze commit (#58)
