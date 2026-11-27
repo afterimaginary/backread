@@ -1,11 +1,14 @@
-"""The tool stays dependency-free and the experiment package stays importable."""
+"""The tool stays dependency-free, the experiment importable, and the sdist small."""
 
 import importlib
 import pkgutil
 import subprocess
 import sys
+import tarfile
 import tomllib
 from pathlib import Path
+
+from hatchling.builders.sdist import SdistBuilder
 
 import backread
 import backread_exp
@@ -57,3 +60,43 @@ def test_experiment_modules_import() -> None:
 def test_tool_modules_exist() -> None:
     names = {info.name for info in pkgutil.walk_packages(backread.__path__, "backread.")}
     assert {"backread.search", "backread.cli", "backread.transcript", "backread.store"} <= names
+
+
+# What the source distribution may hold: the files hatchling always adds, the licence files, the
+# tool's source and the tests. Anything else, results/ and data/ above all, is a packaging bug.
+SDIST_TOP_LEVEL_FILES = {
+    ".gitignore",
+    "LICENSE",
+    "NOTICE",
+    "PKG-INFO",
+    "README.md",
+    "pyproject.toml",
+}
+SDIST_DIRECTORIES = ("LICENSES/", "src/backread/", "tests/")
+# It was about 160 KB when this test was written, against 33 MB before the include list.
+SDIST_MAX_BYTES = 1_000_000
+
+
+def test_sdist_holds_only_the_tool_its_tests_and_licences(tmp_path: Path) -> None:
+    root = PYPROJECT.parent
+    [built] = SdistBuilder(str(root)).build(directory=str(tmp_path), versions=["standard"])
+    sdist = Path(built)
+    assert sdist.stat().st_size < SDIST_MAX_BYTES, f"sdist is {sdist.stat().st_size:,} bytes"
+
+    with tarfile.open(sdist) as archive:
+        prefix = f"{sdist.name.removesuffix('.tar.gz')}/"
+        names = {
+            member.name.removeprefix(prefix) for member in archive.getmembers() if member.isfile()
+        }
+    unexpected = {
+        name
+        for name in names
+        if name not in SDIST_TOP_LEVEL_FILES and not name.startswith(SDIST_DIRECTORIES)
+    }
+    assert not unexpected, f"unexpected files in the sdist: {sorted(unexpected)}"
+
+    tool_source = {
+        path.relative_to(root).as_posix() for path in (root / "src" / "backread").rglob("*.py")
+    }
+    assert tool_source <= names, f"missing from the sdist: {sorted(tool_source - names)}"
+    assert {"pyproject.toml", "README.md", "LICENSE"} <= names

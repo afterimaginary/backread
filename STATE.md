@@ -17,6 +17,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Recently Done
 
+- The source distribution holds only the tool's source, the tests and the readme and licence files, about 160 KB instead of 33 MB with `results/` and `data/`; a test builds it and checks its files and size (#113)
 - [README](README.md): the finding and the main chart first, then the six arms, the four hypotheses with their numbers, one gallery trace, how to rerun the analysis for free and the models under a cap, what it cost, and the tool with its install, a real session and its limits (#34)
 - The trial session rerun with the hook's final line: in two of three sessions the agent searched once after the compaction and answered correctly; in the third it offered to search but asked first, because the user had told the compaction to drop those details ([trial session](docs/trial-session.md)) (#104)
 - Claude Code plugin in `plugin/`, installable from the repo's marketplace: the bundled `backread` command, a skill on when to search, and a hook that adds one line after each compaction naming this session's transcript; its wording is the `search` arm's neutral tool sentence, adapted for Claude Code ([plugin](docs/plugin.md)) (#32)
