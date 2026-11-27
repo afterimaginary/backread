@@ -113,6 +113,8 @@ def test_fixtures_hold_bodies_without_ids(name: str) -> None:
     text = (FIXTURES / f"{name}.json").read_text()
     assert "request_id" not in text
     assert "req_" not in text
+    assert "msg_01" not in text
+    assert "toolu_01" not in text
     assert "organization" not in text
     body = fixture(name)
     if body["type"] == "message":
