@@ -5,9 +5,9 @@ heading must be unchanged, and every Deviations entry at the tag must still be t
 `- None yet.` placeholder may go).
 
 The check fails closed: the tag must exist and point at `FROZEN_AT`, the commit it was made on.
-A missing tag (deleted on the remote, or a `--no-tags` or shallow clone) or a moved one fails
-rather than letting an edit through. `--frozen-at` replaces that commit, for tests that build
-their own repositories.
+A missing tag (deleted on the remote, or a `--no-tags` clone) or a moved one fails rather than
+letting an edit through. A shallow clone is refused outright, since it may lack the tag.
+`--frozen-at` replaces that commit, for tests that build their own repositories.
 
 Run from anywhere inside the repository: `uv run python scripts/check_plan_frozen.py`.
 """

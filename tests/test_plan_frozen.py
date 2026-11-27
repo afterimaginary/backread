@@ -5,6 +5,7 @@ drops `GIT_*` variables so a pre-push hook's `GIT_DIR` can't point these command
 """
 
 import re
+import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -113,7 +114,7 @@ def test_fails_when_the_tag_is_not_at_the_recorded_commit(repo: Path) -> None:
     freeze(repo)
     result = check(repo, None)
     assert result.returncode == 1
-    assert "7d799495057287e81d9ac082d4b90222d4555533" in result.stdout
+    assert runpy.run_path(str(SCRIPT))["FROZEN_AT"] in result.stdout
 
 
 def test_an_annotated_tag_at_the_recorded_commit_passes(repo: Path) -> None:
