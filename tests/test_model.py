@@ -244,6 +244,17 @@ def test_server_errors_back_off() -> None:
     assert sleeps == [2.0, 4.0]
 
 
+def test_gateway_timeout_is_not_retried() -> None:
+    # A 504 may come after the request ran and was billed, so it is not sent again.
+    model, recorder, sleeps = anthropic_model(
+        respond(504, "overloaded_error"), respond(200, "text")
+    )
+    with pytest.raises(anthropic.InternalServerError):
+        model.complete("system", QUESTION, [], "high")
+    assert len(recorder.bodies) == 1
+    assert sleeps == []
+
+
 def test_retry_after_is_capped_and_read_in_milliseconds() -> None:
     model, _, sleeps = anthropic_model(
         respond(429, "rate_limit_error", {"retry-after": "3600"}),

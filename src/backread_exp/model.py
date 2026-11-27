@@ -283,7 +283,8 @@ class AnthropicModel:
                     output_config=output_config,
                 )
             except RETRYABLE_ERRORS as error:
-                if attempt >= self.max_attempts:
+                # A 504 may come after the request ran and was billed, so it isn't sent again.
+                if attempt >= self.max_attempts or error.status_code == 504:
                     raise
                 self._sleep(retry_delay(error, attempt))
                 attempt += 1
