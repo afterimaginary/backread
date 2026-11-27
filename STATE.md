@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Memories for all 48 cases at both budgets: the 45 cases after the pilot's, 450 compactor calls, $2.76 spent against a $2.69 estimate; 1,024 memories average 1,016 tokens and 4,096 memories 3,984 ([compaction notes](docs/compaction-notes.md)) (#22)
 - The pilot's estimate survives the full run: `run` keeps a pilot-sized start's estimate in `pilot-estimate.json`, which the cost gate reads, and the gates count only the pilot's 3 cases, so recomputing `results/pilot-gates.json` after the full run resumes the pilot's directory gives the same file (PLAN.md, Deviations) (#88)
 - Full run sized: the estimator recalibrated from the pilot's traces and a $2.40 Sonnet sample, projected core grid $37.09, so both runs keep all 48 cases, and the second model moves to effort `high` (PLAN.md, Deviations; [sizing](docs/pilot.md#sizing-the-full-run)) (#21)
 - `find-traces` lists the main run's questions that fit each gallery pattern (`rescued`, `decoy`, `confident-wrong`, `big-summary-won`, `nudge-fixed-stale`) by mechanical rule, and `make report` renders the picks in `results/gallery-picks.json` as `gallery.md`, each entry linked to its trace lines; the five picks wait for the main run ([gallery](docs/gallery.md)) (#26)
