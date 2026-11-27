@@ -76,7 +76,7 @@ def test_search_finds_text_the_summary_dropped(capsys: pytest.CaptureFixture[str
     status, out, err = run(capsys, "search", "--transcript", str(MAIN), "Clementine", "starter")
     assert status == 0
     assert err == ""
-    assert f"(session {SESSION})" in out
+    assert f"(project -work-scratch, session {SESSION})" in out
     assert "[L32] result from Read, 2026-11-27 02:02 UTC\n" in out
     assert "Starter name: Clementine." in out
     assert out.rstrip().endswith("`backread get <handle>` prints the whole record.")
@@ -135,9 +135,17 @@ def test_no_match_exits_1_and_says_what_to_try(capsys: pytest.CaptureFixture[str
 
 
 def test_a_query_of_only_common_words_exits_2(capsys: pytest.CaptureFixture[str]) -> None:
-    status, out, _ = run(capsys, "search", "--transcript", str(MAIN), "what", "is", "the")
+    status, out, err = run(capsys, "search", "--transcript", str(MAIN), "what", "is", "the")
     assert status == 2
-    assert out.startswith('"what is the" has no words to search for')
+    assert out == ""
+    assert err.startswith('"what is the" has no words to search for')
+
+
+def test_common_words_are_rejected_before_the_transcript_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    status, _, _ = run(capsys, "search", "--transcript", str(tmp_path / "gone.jsonl"), "the")
+    assert status == 2
 
 
 # get
@@ -160,30 +168,52 @@ def test_get_takes_a_subagent_handle(capsys: pytest.CaptureFixture[str]) -> None
     assert "Brake pads: rear pads are at about 30 percent" in out
 
 
+def pages(path: Path, handle: str, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Every page `get` prints, following each "continues" handle from `handle`."""
+    found: list[str] = []
+    for _ in range(20):
+        status, out, _ = run(capsys, "get", "--transcript", str(path), handle)
+        assert status == 0
+        body = out.split("\n", 1)[1]
+        if "\n\n[Cut: " not in body:
+            found.append(body.split("\n\n[Characters ")[0].removesuffix("\n"))
+            return found
+        page, note = body.split("\n\n[Cut: ")
+        assert len(page) <= GET_CHARS
+        found.append(page)
+        handle = note.split("`backread get ")[1].split("`")[0]
+    raise AssertionError("the continues handles never reached the end")
+
+
 def test_get_cuts_a_long_record_and_says_how_to_continue(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     text = long_text(1500)
     path = made_up(tmp_path, text)
-    status, out, _ = run(capsys, "get", "--transcript", str(path), "L1")
-    assert status == 0
-    body, note = out.split("\n\n[Cut: ")
-    assert body.split("\n", 1)[1] == text[:GET_CHARS]
-    assert note.startswith(f"characters 1 to {GET_CHARS:,} of {len(text):,}. `backread get L1#")
+    _, out, _ = run(capsys, "get", "--transcript", str(path), "L1")
+    note = out.split("\n\n[Cut: ")[1]
+    assert note.startswith("characters 1 to ")
+    assert f" of {len(text):,}. `backread get L1#" in note
+    found = pages(path, "L1", capsys)
+    assert len(found) > 2
+    assert " ".join(found).split() == text.split()  # no gap and no overlap
 
-    shown = GET_CHARS
-    handle = note.split("`backread get ")[1].split("`")[0]
-    while True:
-        status, out, _ = run(capsys, "get", "--transcript", str(path), handle)
-        assert status == 0
-        start = text.index(out.split("\n")[1])
-        assert start <= shown  # continues without a gap
-        if "[Cut: " not in out:
-            assert out.rstrip().endswith("`backread get L1` prints it from the start.]")
-            assert text.endswith(out.split("\n")[1])
-            break
-        handle = out.split("`backread get ")[1].split("`")[0]
-        shown = start + GET_CHARS
+
+def test_paging_crosses_a_long_run_of_whitespace(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = "hello world " * 5 + " " * 5000 + "needle tail"
+    path = made_up(tmp_path, text)
+    found = pages(path, "L1", capsys)
+    assert " ".join(found).split() == text.split()
+
+
+def test_trailing_whitespace_is_not_reported_as_cut(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = made_up(tmp_path, "word " * (GET_CHARS // 5) + " " * 100)
+    _, out, _ = run(capsys, "get", "--transcript", str(path), "L1")
+    assert "[Cut" not in out
 
 
 @pytest.mark.parametrize("handle", ["L99", "L32#7", "L32.1", "nonsense", f"{AGENT}:L99"])
@@ -250,7 +280,7 @@ def test_the_newest_transcript_for_the_folder_is_searched(
     monkeypatch.chdir(work / "sub" / "dir")  # a parent folder's sessions are found too
     status, out, _ = run(capsys, "search", "brake", "pads")
     assert status == 0
-    assert f"(session {SESSION})" in out
+    assert f"(project {folder.name}, session {SESSION})" in out
     assert f"[{AGENT}:L17]" in out
 
 
@@ -328,6 +358,16 @@ def test_an_unwritable_cache_is_not_an_error(
     status, out, _ = run(capsys, "search", "--transcript", str(session), "Clementine")
     assert status == 0
     assert "[L32]" in out
+
+
+def test_a_cache_folder_others_can_write_to_is_not_used(
+    session: Path, cache: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cache.mkdir()
+    cache.chmod(0o777)
+    status, _, _ = run(capsys, "search", "--transcript", str(session), "Clementine")
+    assert status == 0
+    assert list(cache.iterdir()) == []
 
 
 def test_the_cache_folder_follows_xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

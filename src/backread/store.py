@@ -14,24 +14,22 @@ cache, and a new compaction does invalidate it. Subagent transcripts are not has
 only takes their lines written before the boundary, which don't change afterwards. Nothing runs
 in the background; a cache that can't be read or written is rebuilt or skipped.
 
-The cache is a pickle, which runs code when loaded, so it lives in a folder only the user can
-write to (created with mode 0700, files with mode 0600).
+The cache is a pickle, which can run code when loaded, so it is used only in a folder that
+belongs to the user and that no one else can write to (created with mode 0700, files 0600).
 """
 
 import contextlib
 import hashlib
-import json
 import os
 import pickle
 import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
 
 from backread import __version__
 from backread.search import Index
-from backread.transcript import BOUNDARY_SUBTYPE, Transcript, read
+from backread.transcript import BOUNDARY_SUBTYPE, Transcript, is_boundary, parse_line, read
 
 CACHE_FORMAT = 1
 """Bumped when the cached payload's shape changes."""
@@ -42,9 +40,6 @@ NOT_ALPHANUMERIC = re.compile(r"[^A-Za-z0-9]")
 
 # Every compaction boundary line contains this; lines without it are not parsed.
 BOUNDARY_MARKER = BOUNDARY_SUBTYPE.encode()
-
-# The modules whose code decides what is cached. A change to any of them invalidates the cache.
-CODE_FILES = ("search.py", "transcript.py", "store.py")
 
 
 class TranscriptNotFound(Exception):
@@ -73,30 +68,17 @@ def project_folder(directory: Path) -> Path:
 def find_transcript() -> Path:
     """The most recently written main transcript for the working directory, or for its nearest
     parent folder with any. Raises `TranscriptNotFound` when there is none."""
-    for start in _working_directories():
-        for directory in (start, *start.parents):
-            transcripts = list(project_folder(directory).glob("*.jsonl"))
-            newest = max(transcripts, key=_modified, default=None)
-            if newest is not None:
-                return newest
+    cwd = Path.cwd()
+    for directory in (cwd, *cwd.parents):
+        transcripts = list(project_folder(directory).glob("*.jsonl"))
+        newest = max(transcripts, key=_modified, default=None)
+        if newest is not None:
+            return newest
     raise TranscriptNotFound(
         f"No Claude Code transcript found for {Path.cwd()} or its parent folders under "
         f"{claude_dir() / 'projects'}. Pass the session's transcript with --transcript "
         "(~/.claude/projects/<project>/<session-id>.jsonl)."
     )
-
-
-def _working_directories() -> list[Path]:
-    """The working directory, then the shell's spelling of it (`$PWD`) when that differs only by
-    symbolic links, since Claude Code may name the folder after either."""
-    cwd = Path.cwd()
-    found = [cwd]
-    pwd = os.environ.get("PWD")
-    if pwd and Path(pwd) != cwd:
-        with contextlib.suppress(OSError):
-            if Path(pwd).resolve() == cwd.resolve():
-                found.append(Path(pwd))
-    return found
 
 
 def _modified(path: Path) -> float:
@@ -128,10 +110,10 @@ def load(path: Path) -> Loaded:
     file = cache_dir() / f"{_digest(str(path.resolve()).encode())[:32]}.pickle"
     if (cached := _read_cache(file, key)) is not None:
         return cached
+    # A compaction landing while this reads only makes the next run's key differ, so it rebuilds.
     transcript = read(path)
     loaded = Loaded(transcript, Index((r.handle, r.text) for r in transcript.records))
-    if cache_key(path) == key:  # no new compaction while it was being read
-        _write_cache(file, key, loaded)
+    _write_cache(file, key, loaded)
     return loaded
 
 
@@ -143,31 +125,25 @@ def cache_key(path: Path) -> str | None:
     with path.open("rb") as file:
         for line in file:
             digest.update(line)
-            if BOUNDARY_MARKER in line and _is_boundary(line):
+            if BOUNDARY_MARKER in line and _is_boundary_line(line):
                 through_boundary = digest.hexdigest()
     if through_boundary is None:
         return None
     return _digest(f"{through_boundary}:{_code_digest()}".encode())
 
 
-def _is_boundary(line: bytes) -> bool:
-    """Whether a line is a compaction boundary, read the way `backread.transcript` reads it."""
-    try:
-        value: object = json.loads(line.decode("utf-8", errors="replace"))
-    except ValueError:
-        return False
-    if not isinstance(value, dict):
-        return False
-    record = cast(dict[str, object], value)
-    return record.get("type") == "system" and record.get("subtype") == BOUNDARY_SUBTYPE
+def _is_boundary_line(line: bytes) -> bool:
+    """Whether a raw line is a compaction boundary, read the way `backread.transcript` reads it."""
+    record = parse_line(line.decode("utf-8", errors="replace"))
+    return record is not None and is_boundary(record)
 
 
 def _code_digest() -> str:
-    """A hash of the code that decides what is cached, or the version when it can't be read."""
+    """A hash of this package's modules, which decide what is cached, and of its version."""
     digest = hashlib.sha256(f"{CACHE_FORMAT}:{__version__}".encode())
-    for name in CODE_FILES:
+    for module in sorted(Path(__file__).parent.glob("*.py")):
         with contextlib.suppress(OSError):
-            digest.update((Path(__file__).parent / name).read_bytes())
+            digest.update(module.name.encode() + b"\0" + module.read_bytes())
     return digest.hexdigest()
 
 
@@ -176,7 +152,10 @@ def _digest(data: bytes) -> str:
 
 
 def _read_cache(file: Path, key: str) -> Loaded | None:
-    """The cached transcript and index when `file` holds them under `key`, else `None`."""
+    """The cached transcript and index when `file` holds them under `key`, else `None`. Only a
+    file in a private folder is loaded, since loading a pickle can run code."""
+    if not (_private(file.parent) and _private(file)):
+        return None
     try:
         with file.open("rb") as handle:
             payload: object = pickle.load(handle)
@@ -191,9 +170,12 @@ def _read_cache(file: Path, key: str) -> Loaded | None:
 
 
 def _write_cache(file: Path, key: str, loaded: Loaded) -> None:
-    """Writes the cache file atomically. A folder that can't be written is not an error."""
+    """Writes the cache file atomically, only into a private folder. A folder that can't be
+    written, or that others could write to, is skipped without an error."""
     with contextlib.suppress(Exception):
         file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not _private(file.parent):
+            return
         descriptor, temporary = tempfile.mkstemp(dir=file.parent, suffix=".tmp")
         try:
             with os.fdopen(descriptor, "wb") as handle:
@@ -202,3 +184,13 @@ def _write_cache(file: Path, key: str, loaded: Loaded) -> None:
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(temporary)
+
+
+def _private(path: Path) -> bool:
+    """Whether `path` exists, belongs to this user, and no one else can write to it."""
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    owner = os.getuid() if hasattr(os, "getuid") else info.st_uid
+    return info.st_uid == owner and not info.st_mode & 0o022

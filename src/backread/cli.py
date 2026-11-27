@@ -15,7 +15,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from backread import __version__
-from backread.search import tokenize
+from backread.search import Chunk, Index, tokenize
 from backread.store import Loaded, TranscriptNotFound, find_transcript, load
 from backread.transcript import Record
 
@@ -35,6 +35,13 @@ EXIT_STATUS = (
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs the command and returns its exit status."""
     args = _parser().parse_args(argv)
+    if args.command == "search" and not tokenize(query := " ".join(args.words)):
+        print(
+            f'"{query}" has no words to search for, only common words or punctuation. Search for '
+            "words that would appear as written: names, numbers, file names, error text.",
+            file=sys.stderr,
+        )
+        return CANNOT_RUN
     try:
         path = Path(args.transcript).expanduser() if args.transcript else find_transcript()
         loaded = load(path)
@@ -85,12 +92,6 @@ def _parser() -> argparse.ArgumentParser:
 
 def search(loaded: Loaded, query: str) -> int:
     """Prints the best snippets for `query` and returns the exit status."""
-    if not tokenize(query):
-        print(
-            f'"{query}" has no words to search for, only common words or punctuation. Search for '
-            "words that would appear as written: names, numbers, file names, error text."
-        )
-        return CANNOT_RUN
     snippets = loaded.index.search(query)
     transcript = loaded.transcript
     if not snippets:
@@ -102,11 +103,11 @@ def search(loaded: Loaded, query: str) -> int:
         return NOTHING_FOUND
     print(
         "Matches from the conversation before the last compaction "
-        f"(session {transcript.path.stem}), best first:"
+        f"(project {transcript.path.parent.name}, session {transcript.path.stem}), best first:"
     )
     for snippet in snippets:
-        chunk = loaded.index.chunk(snippet.handle)
-        handle = snippet.record_id if chunk.start == 0 else snippet.handle
+        first = snippet.handle == f"{snippet.record_id}#0"
+        handle = snippet.record_id if first else snippet.handle
         print(f"\n[{handle}] {describe(transcript.record(snippet.record_id))}")
         print(snippet.text)
     print("\n`backread get <handle>` prints the whole record.")
@@ -130,37 +131,35 @@ def get(loaded: Loaded, handle: str) -> int:
             file=sys.stderr,
         )
         return CANNOT_RUN
-    text = record.text
-    end = min(len(text), start + GET_CHARS)
+    text = record.text.rstrip()
     print(f"[{record.handle}] {describe(record)}")
-    print(text[start:end])
-    if end < len(text):
-        more = _chunk_at(loaded, record.handle, end)
-        print(
-            f"\n[Cut: characters {start + 1:,} to {end:,} of {len(text):,}. "
-            f"`backread get {more}` continues.]"
-        )
-    elif start > 0:
-        print(
-            f"\n[Characters {start + 1:,} to {end:,} of {len(text):,}. "
-            f"`backread get {record.handle}` prints it from the start.]"
-        )
+    if len(text) - start <= GET_CHARS:
+        print(text[start:])
+        if start > 0:
+            print(
+                f"\n[Characters {start + 1:,} to {len(text):,} of {len(text):,}. "
+                f"`backread get {record.handle}` prints it from the start.]"
+            )
+        return FOUND
+    # Cut where a chunk starts, so its handle continues exactly where this stops.
+    later = [chunk for chunk in _chunks(loaded.index, record.handle) if chunk.start > start]
+    within = [chunk for chunk in later if chunk.start <= start + GET_CHARS]
+    following = within[-1] if within else later[0] if later else None
+    end = start + GET_CHARS if following is None else min(following.start, start + GET_CHARS)
+    print(text[start:end].rstrip())
+    more = "" if following is None else f" `backread get {following.handle}` continues."
+    print(f"\n[Cut: characters {start + 1:,} to {end:,} of {len(text):,}.{more}]")
     return FOUND
 
 
-def _chunk_at(loaded: Loaded, record_handle: str, offset: int) -> str:
-    """The handle of the last chunk of a record that starts at or before `offset`."""
-    found = f"{record_handle}#0"
-    number = 0
+def _chunks(index: Index, record_handle: str) -> list[Chunk]:
+    """A record's chunks in the index, in order."""
+    chunks: list[Chunk] = []
     while True:
         try:
-            chunk = loaded.index.chunk(f"{record_handle}#{number}")
+            chunks.append(index.chunk(f"{record_handle}#{len(chunks)}"))
         except KeyError:
-            return found
-        if chunk.start > offset:
-            return found
-        found = chunk.handle
-        number += 1
+            return chunks
 
 
 def describe(record: Record) -> str:
