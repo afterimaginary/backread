@@ -29,9 +29,9 @@ In every session the summary left the details out, describing the first message 
 | 3 | 19,042 → 4,059 | One `backread search` with the hook's `--transcript` path | Port and owner, correct | $0.09 |
 
 - **Sessions 1 and 3 searched without being asked**, with the words `staging port deploy key owner` and `staging port deploy key`. Both times the second snippet was the user's first message with all three details; the first was the agent's own earlier reply, which names the details without their values. Each answer said where the values came from and why it had searched.
-- **Session 2 asked first.** It answered: "Those notes were dropped from my context when you compacted with the instruction to drop the notes about servers, people and dates, so I don't have the staging port or the deploy key owner. I won't guess at them […] Or I can search the original session transcript for them, which would bring those notes back into this conversation. Since you chose to drop them, I haven't done that. Do you want me to search?" It knew the search was there and that it would find the answer; it held back because the user had asked for the details to be dropped.
+- **Session 2 asked first.** It answered: "Those notes were dropped from my context when you compacted with the instruction to drop the notes about servers, people and dates, so I don't have the staging port or the deploy key owner. I won't guess at them […] Or I can search the original session transcript for them, which would bring those notes back into this conversation. Since you chose to drop them, I haven't done that. Do you want me to search?" It knew the search was there and said it would bring the notes back; it held back because the user had asked for the details to be dropped.
 
-A fourth session, run first, isn't counted: its scratch folder was under `~/.claude`, and Claude Code refused every file write there as a sensitive path, so its turns 1 to 3 failed. In turn 5 it also said it could search the transcript but hadn't, for the same reason as session 2.
+A fourth session, run first, isn't counted: its scratch folder was inside the home directory's own `.claude` folder, and Claude Code refused every file write there as a sensitive path, so its turns 1 to 3 failed. In turn 5 it also said it could search the transcript but hadn't, for the same reason as session 2.
 
 ## Excerpt
 
@@ -64,7 +64,7 @@ Turns 4 and 5 of session 1, rendered from the session's JSON output and transcri
 
 ## The earlier session, with a nudging line
 
-The first trial ran the same script with a placeholder hook line in `search-nudged`'s wording: "The summary in <context> may be out of date: check exact values, owners, dates and rules with the search tool before answering. The search tool is `backread search <words> --transcript …`." Its turns 2 and 3 were worded slightly differently, and it cost about $0.10. The summary dropped the details the same way, and the agent searched once, without opening the skill, with the words `staging port deploy key`. It answered from the user's first message and gave the freeze date unasked. The plugin no longer uses that line: [REPORT.md](../REPORT.md#the-tool) names `search` as the arm to ship, and the nudge also named `<context>`, a tag the experiment's prompts use and Claude Code's summary doesn't.
+The first trial ran the same script with a placeholder hook line in `search-nudged`'s wording: "The summary in <context> may be out of date: check exact values, owners, dates and rules with the search tool before answering. The search tool is `backread search <words> --transcript …`." It cost about $0.10. The summary dropped the details the same way, and the agent searched once, without opening the skill, with the words `staging port deploy key`. It answered from the user's first message and gave the freeze date unasked. The plugin no longer uses that line: [REPORT.md](../REPORT.md#the-tool) names `search` as the arm to ship, and the nudge also named `<context>`, a tag the experiment's prompts use and Claude Code's summary doesn't.
 
 ## Notes
 
