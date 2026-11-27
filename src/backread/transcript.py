@@ -138,25 +138,33 @@ def _parse_lines(path: Path) -> tuple[list[tuple[int, Json]], int]:
         for number, line in enumerate(file, start=1):
             if not line.strip():
                 continue
-            try:
-                value: object = json.loads(line)
-            except ValueError:
+            if (record := parse_line(line)) is None:
                 malformed += 1
-                continue
-            if isinstance(value, dict):
-                parsed.append((number, cast(Json, value)))
             else:
-                malformed += 1
+                parsed.append((number, record))
     return parsed, malformed
+
+
+def parse_line(line: str) -> Json | None:
+    """One transcript line as a JSON object, or `None` when it isn't one."""
+    try:
+        value: object = json.loads(line)
+    except ValueError:
+        return None
+    return cast(Json, value) if isinstance(value, dict) else None
 
 
 def _last_boundary(lines: list[tuple[int, Json]]) -> int | None:
     """The position in `lines` of the last compaction boundary, if there is one."""
     for position in range(len(lines) - 1, -1, -1):
-        record = lines[position][1]
-        if record.get("type") == "system" and record.get("subtype") == BOUNDARY_SUBTYPE:
+        if is_boundary(lines[position][1]):
             return position
     return None
+
+
+def is_boundary(record: Json) -> bool:
+    """Whether a parsed transcript line is a compaction boundary."""
+    return record.get("type") == "system" and record.get("subtype") == BOUNDARY_SUBTYPE
 
 
 def _preserved_uuids(boundary: Json) -> set[str]:
