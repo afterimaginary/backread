@@ -12,7 +12,7 @@ import pytest
 
 import backread
 from backread import cli
-from backread.hook import MAX_CHARS, NUDGE, line, main
+from backread.hook import DESCRIPTION, MAX_CHARS, line, main
 
 ROOT = Path(__file__).parents[1]
 PLUGIN = ROOT / "plugin"
@@ -21,11 +21,11 @@ SESSION = "00000000-0000-4000-8000-000000000001.jsonl"
 FIXTURE = ROOT / "tests" / "fixtures" / "claude-code" / "2.1.327" / "projects" / "-work-scratch"
 
 
-def frozen_nudge() -> str:
-    """The nudge sentence in PLAN.md: the text block under its heading."""
+def frozen_tool_sentence() -> str:
+    """The neutral tool sentence in PLAN.md: the first text block under the search tool heading."""
     plan = (ROOT / "PLAN.md").read_text()
-    found = re.search(r"^### Nudge sentence\n.*?^```text\n(.*?)\n```", plan, re.M | re.S)
-    assert found is not None, "PLAN.md has no nudge sentence block"
+    found = re.search(r"^### Search tool\n.*?^```text\n(.*?)\n```", plan, re.M | re.S)
+    assert found is not None, "PLAN.md has no neutral tool sentence block"
     return found.group(1)
 
 
@@ -35,10 +35,16 @@ def run_hook(stdin: str) -> str:
     return stdout.getvalue()
 
 
-def test_nudge_is_the_winning_arms_frozen_sentence() -> None:
-    # search-nudged's sentence until REPORT.md names the best search arm. If that is `search`,
-    # which has no nudge, read its frozen wording from PLAN.md here instead.
-    assert frozen_nudge() == NUDGE
+def test_description_is_the_search_arms_frozen_sentence_adapted() -> None:
+    # REPORT.md names `search` as the arm to ship. The hook says what its tool sentence says,
+    # changed only where Claude Code differs from the experiment's reader.
+    adapted = (
+        frozen_tool_sentence()
+        .replace("Searches", "searches", 1)  # it follows the command instead of a tool name
+        .replace(" in <context>", "")  # Claude Code's summary has no such tag
+        .replace("turn ids; at most 3 searches per question.", "handles.")  # backread's output
+    )
+    assert adapted == DESCRIPTION
 
 
 @pytest.mark.parametrize(
@@ -46,28 +52,28 @@ def test_nudge_is_the_winning_arms_frozen_sentence() -> None:
     [
         (
             f"/home/someone/.claude/projects/-work-scratch/{SESSION}",
-            f"--transcript ~/.claude/projects/-work-scratch/{SESSION}`.",
+            f"--transcript ~/.claude/projects/-work-scratch/{SESSION}`",
         ),
         (
             f"/srv/claude/projects/-work-scratch/{SESSION}",
-            f"--transcript /srv/claude/projects/-work-scratch/{SESSION}`.",
+            f"--transcript /srv/claude/projects/-work-scratch/{SESSION}`",
         ),
         (
             f"/home/someone/my config/projects/-work/{SESSION}",
-            f"--transcript ~/'my config/projects/-work/{SESSION}'`.",
+            f"--transcript ~/'my config/projects/-work/{SESSION}'`",
         ),
         (
             f"/home/someone/.claude/projects/-{'a' * 120}/{SESSION}",
-            f"--transcript '~/.claude/projects/*/{SESSION}'`.",
+            f"--transcript '~/.claude/projects/*/{SESSION}'`",
         ),
-        (f"/home/someone/{'a' * 300}.jsonl", "`backread search <words>`."),
-        (None, "`backread search <words>`."),
+        (f"/home/someone/{'a' * 300}.jsonl", "`backread search <words>`"),
+        (None, "`backread search <words>`"),
     ],
 )
 def test_line_names_the_transcript_when_it_fits(transcript: str | None, expected: str) -> None:
     text = line(transcript, HOME)
-    assert text.startswith(f"{NUDGE} The search tool is `backread search <words>")
-    assert text.endswith(expected)
+    assert text.startswith("`backread search <words>")
+    assert text.endswith(f"{expected} {DESCRIPTION}")
     assert len(text + "\n") < MAX_CHARS
     assert "\n" not in text
 
@@ -174,4 +180,4 @@ def test_plugin_ignores_modules_in_the_working_directory(tmp_path: Path) -> None
         cwd=tmp_path,
     )
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith(NUDGE)
+    assert result.stdout.endswith(f"{DESCRIPTION}\n")
