@@ -1,0 +1,17 @@
+{
+  "id": "msg_01RefusalReplyFixture00",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-haiku-5-5",
+  "content": [],
+  "stop_reason": "refusal",
+  "stop_details": {"type": "refusal", "category": "cyber", "explanation": null},
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 1890,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "output_tokens": 4,
+    "service_tier": "standard"
+  }
+}

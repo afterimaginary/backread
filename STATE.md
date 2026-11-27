@@ -17,6 +17,7 @@ Repository set up, with `make ready` / `make verify` / `make test` and the `veri
 
 ## Recently Done
 
+- Model interface, scripted fake model and Anthropic client (#8)
 - BM25 search module with capped snippets (#7)
 - How memories are produced: calling CompactBench's compactor directly, with [compaction notes](docs/compaction-notes.md) (#5)
 - Practice suite loader and [dataset notes](docs/dataset-notes.md) (#3)

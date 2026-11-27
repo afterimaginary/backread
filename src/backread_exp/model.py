@@ -1,1 +1,312 @@
-"""The model interface, the scripted fake model and the Anthropic client."""
+"""The model interface, the scripted fake model and the Anthropic client.
+
+Every reader call in the experiment goes through `Model.complete`. `FakeModel` replays scripted
+replies so the harness runs offline; `AnthropicModel` calls the API. Memories are produced
+through CompactBench's own provider instead (see `backread_exp.compact`).
+Both build their `Reply` from a message in the API's response shape, so the fake and the real
+client hand the rest of the harness the same objects.
+"""
+
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal, Protocol, cast
+
+import anthropic
+from anthropic import BaseModel, Omit, omit
+from anthropic.types import (
+    ContentBlock,
+    Message,
+    MessageParam,
+    StopReason,
+    TextBlock,
+    ToolParam,
+    ToolUseBlock,
+)
+
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
+MAX_CACHE_BREAKPOINTS = 4
+"""The API's limit on `cache_control` breakpoints per request."""
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Tokens one request used, split the way they are priced."""
+
+    input: int
+    """Input tokens read neither from nor into the cache."""
+    cache_write: int
+    cache_read: int
+    output: int
+    """Output tokens, thinking included."""
+
+
+@dataclass(frozen=True)
+class Reply:
+    """One model reply."""
+
+    content: list[ContentBlock]
+    """The reply's blocks, to be sent back unchanged as the next assistant turn."""
+    stop_reason: StopReason
+    """Why the reply ended. A refusal is `"refusal"`, not an exception."""
+    usage: Usage
+    raw: dict[str, Any]
+    """The whole reply as the API returned it, saved so every score can be re-checked."""
+
+    @property
+    def text(self) -> str:
+        """The reply's text blocks, joined."""
+        return "".join(block.text for block in self.content if isinstance(block, TextBlock))
+
+    @property
+    def tool_calls(self) -> list[ToolUseBlock]:
+        return [block for block in self.content if isinstance(block, ToolUseBlock)]
+
+
+class Model(Protocol):
+    """Anything that answers one request. Implemented by `FakeModel` and `AnthropicModel`."""
+
+    @property
+    def name(self) -> str: ...
+
+    def complete(
+        self,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        effort: Effort,
+        cache_breakpoints: Sequence[int] = (),
+    ) -> Reply:
+        """Send one request.
+
+        `cache_breakpoints` are indices into `messages`: the prompt up to and including each of
+        those messages is cached, so later requests that share it read it from the cache.
+        """
+        ...
+
+
+def reply_from_message(message: Message) -> Reply:
+    """Turn an API message into a `Reply`."""
+    if message.stop_reason is None:
+        raise ValueError(f"message {message.id} has no stop reason; was it streamed?")
+    usage = message.usage
+    return Reply(
+        content=list(message.content),
+        stop_reason=message.stop_reason,
+        usage=Usage(
+            input=usage.input_tokens,
+            cache_write=usage.cache_creation_input_tokens or 0,
+            cache_read=usage.cache_read_input_tokens or 0,
+            output=usage.output_tokens,
+        ),
+        raw=message.to_dict(),
+    )
+
+
+# The fake model.
+
+
+@dataclass(frozen=True)
+class Request:
+    """One call to `FakeModel.complete`, recorded so tests can check what was sent."""
+
+    system: str
+    messages: list[MessageParam]
+    tools: list[ToolParam]
+    effort: Effort
+    cache_breakpoints: list[int]
+
+
+class ScriptExhaustedError(AssertionError):
+    """The fake model was called more times than it has scripted replies."""
+
+
+@dataclass
+class FakeModel:
+    """Replays scripted replies in order and records every request."""
+
+    script: list[Reply]
+    name: str = "fake"
+    requests: list[Request] = field(default_factory=list[Request])
+
+    def complete(
+        self,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        effort: Effort,
+        cache_breakpoints: Sequence[int] = (),
+    ) -> Reply:
+        with_cache_breakpoints(messages, cache_breakpoints)  # reject what the real client would
+        self.requests.append(
+            Request(system, list(messages), list(tools), effort, list(cache_breakpoints))
+        )
+        if len(self.requests) > len(self.script):
+            raise ScriptExhaustedError(
+                f"request {len(self.requests)} but only {len(self.script)} scripted replies"
+            )
+        return self.script[len(self.requests) - 1]
+
+
+def _scripted(
+    content: list[dict[str, Any]],
+    stop_reason: StopReason,
+    usage: Usage,
+    stop_details: dict[str, Any] | None = None,
+) -> Reply:
+    return reply_from_message(
+        Message.model_validate(
+            {
+                "id": "msg_fake",
+                "type": "message",
+                "role": "assistant",
+                "model": "fake",
+                "content": content,
+                "stop_reason": stop_reason,
+                "stop_details": stop_details,
+                "stop_sequence": None,
+                "usage": {
+                    "input_tokens": usage.input,
+                    "cache_creation_input_tokens": usage.cache_write,
+                    "cache_read_input_tokens": usage.cache_read,
+                    "output_tokens": usage.output,
+                },
+            }
+        )
+    )
+
+
+NO_USAGE = Usage(input=0, cache_write=0, cache_read=0, output=0)
+
+
+def text_reply(text: str, usage: Usage = NO_USAGE) -> Reply:
+    """A scripted reply that ends the turn with `text`."""
+    return _scripted([{"type": "text", "text": text}], "end_turn", usage)
+
+
+def tool_call_reply(
+    name: str, tool_input: Mapping[str, Any], call_id: str = "toolu_fake", usage: Usage = NO_USAGE
+) -> Reply:
+    """A scripted reply that calls one tool."""
+    block = {"type": "tool_use", "id": call_id, "name": name, "input": dict(tool_input)}
+    return _scripted([block], "tool_use", usage)
+
+
+def refusal_reply(category: str | None = None, usage: Usage = NO_USAGE) -> Reply:
+    """A scripted reply the model declined to give."""
+    details = {"type": "refusal", "category": category, "explanation": None}
+    return _scripted([], "refusal", usage, stop_details=details)
+
+
+# The Anthropic client.
+
+RETRYABLE_ERRORS = (anthropic.RateLimitError, anthropic.InternalServerError)
+"""429 and every 5xx (529 overloaded included). Everything else is raised at once."""
+
+
+class AnthropicModel:
+    """Calls one Claude model through the official SDK.
+
+    Each request runs adaptive thinking at the given effort, with `tool_choice` auto when tools
+    are offered and no sampling parameters. Credentials come from the environment or an
+    `ant auth login` profile, resolved by the SDK. Refusals come back as a `Reply` with stop
+    reason `"refusal"`; no fallback model is set, because a reply from another model would not
+    measure the reader. Rate limits and server errors are retried here, with the SDK's own
+    retries turned off so every attempt is counted in one place. Timeouts and dropped connections
+    are not retried: a request that timed out may still have run and been billed.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        *,
+        max_tokens: int = 16_000,
+        max_attempts: int = 6,
+        client: anthropic.Anthropic | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.name = name
+        self.max_tokens = max_tokens
+        self.max_attempts = max_attempts
+        self._client = (client or anthropic.Anthropic()).with_options(max_retries=0)
+        self._sleep = sleep
+
+    def complete(
+        self,
+        system: str,
+        messages: Sequence[MessageParam],
+        tools: Sequence[ToolParam],
+        effort: Effort,
+        cache_breakpoints: Sequence[int] = (),
+    ) -> Reply:
+        tools_param: list[ToolParam] | Omit = list(tools) or omit
+        tool_choice: anthropic.types.ToolChoiceAutoParam | Omit = (
+            {"type": "auto"} if tools else omit
+        )
+        marked = with_cache_breakpoints(messages, cache_breakpoints)
+        attempt = 1
+        while True:
+            try:
+                message = self._client.messages.create(
+                    model=self.name,
+                    max_tokens=self.max_tokens,
+                    system=system,
+                    messages=marked,
+                    tools=tools_param,
+                    tool_choice=tool_choice,
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": effort},
+                )
+            except RETRYABLE_ERRORS as error:
+                if attempt >= self.max_attempts:
+                    raise
+                self._sleep(retry_delay(error, attempt))
+                attempt += 1
+            else:
+                return reply_from_message(message)
+
+
+MAX_RETRY_DELAY = 60.0
+
+
+def retry_delay(error: anthropic.APIStatusError, attempt: int) -> float:
+    """Seconds to wait before retry `attempt`: what the server asks for, else 2, 4, 8... 60."""
+    headers = error.response.headers
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        value = headers.get(name)
+        if value is not None:
+            try:
+                return min(max(0.0, float(value) * scale), MAX_RETRY_DELAY)
+            except ValueError:
+                pass
+    return min(2.0**attempt, MAX_RETRY_DELAY)
+
+
+def with_cache_breakpoints(
+    messages: Sequence[MessageParam], breakpoints: Iterable[int]
+) -> list[MessageParam]:
+    """Copy `messages`, marking the last block of each breakpoint message for caching.
+
+    Breakpoints are indices from 0. A message's last block may be a block param or an SDK block
+    taken from a `Reply`.
+    """
+    marked = list(messages)
+    indices = sorted(set(breakpoints))
+    if len(indices) > MAX_CACHE_BREAKPOINTS:
+        raise ValueError(f"at most {MAX_CACHE_BREAKPOINTS} cache breakpoints, got {len(indices)}")
+    for index in indices:
+        if not 0 <= index < len(marked):
+            raise IndexError(f"cache breakpoint {index} is outside messages 0-{len(marked) - 1}")
+        message = marked[index]
+        content = message["content"]
+        blocks: list[Any] = (
+            [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+        )
+        if not blocks:
+            raise ValueError(f"message {index} has no content to cache")
+        last = blocks[-1]
+        param = last.to_dict() if isinstance(last, BaseModel) else cast(Mapping[str, Any], last)
+        blocks[-1] = {**param, "cache_control": {"type": "ephemeral"}}
+        marked[index] = cast(MessageParam, {**message, "content": blocks})
+    return marked
