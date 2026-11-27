@@ -40,6 +40,19 @@ def guard_results_and_data() -> Iterator[None]:
     fail_if_refused()
 
 
+@pytest.fixture
+def no_credentials(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Hide every Anthropic credential, as on a fresh clone: the `ANTHROPIC_*` variables, and any
+    `ant auth login` profile, by moving `HOME` to an empty directory. (Setting
+    `ANTHROPIC_CONFIG_DIR` instead would make the SDK fail differently, as a configured profile
+    gone missing.) Nothing is sent: the SDK refuses to build a request it cannot authenticate."""
+    for key in [key for key in os.environ if key.startswith("ANTHROPIC_")]:
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 def fail_if_refused() -> None:
     if refused := write_guard.take_refused():
         pytest.fail("tried to write under results/ or data/:\n" + "\n".join(refused))

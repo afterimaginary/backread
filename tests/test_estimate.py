@@ -170,3 +170,21 @@ def test_best_counter_falls_back_to_characters_without_credentials() -> None:
 
     assert isinstance(best_counter(MODEL, client=no_client, say=said.append), CharCounter)
     assert "characters" in said[0]
+
+
+@pytest.mark.usefixtures("no_credentials")
+def test_best_counter_falls_back_to_characters_when_the_sdk_finds_no_credentials() -> None:
+    """The real SDK raises a `TypeError`, not an `AnthropicError`, when it finds no credentials."""
+    said: list[str] = []
+    assert isinstance(best_counter(MODEL, say=said.append), CharCounter)
+    assert said == [
+        "Token counting unavailable (no API credentials found); estimating from characters."
+    ]
+
+
+def test_best_counter_does_not_hide_other_type_errors() -> None:
+    def broken() -> anthropic.Anthropic:
+        raise TypeError("unexpected keyword argument")
+
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        best_counter(MODEL, client=broken, say=print)
