@@ -855,11 +855,13 @@ def tables(summary: dict[str, Any]) -> str:
 # --- Command ---------------------------------------------------------------------------------
 
 
-def write(summary: dict[str, Any], out_dir: Path) -> None:
-    """Write `summary.json` and `tables.md` to `out_dir`."""
+def write(summary: dict[str, Any], out_dir: Path) -> list[Path]:
+    """Write `summary.json` and `tables.md` to `out_dir`; return their paths."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "summary.json").write_text(to_json(summary), encoding="utf-8")
-    (out_dir / "tables.md").write_text(tables(summary), encoding="utf-8")
+    written = [out_dir / "summary.json", out_dir / "tables.md"]
+    written[0].write_text(to_json(summary), encoding="utf-8")
+    written[1].write_text(tables(summary), encoding="utf-8")
+    return written
 
 
 def manifest_case_order() -> list[str]:

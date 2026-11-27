@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import inspect
 import json
+import runpy
 import subprocess
 import uuid
 from dataclasses import dataclass
@@ -23,8 +24,10 @@ from compactbench.providers import (
 from compactbench.providers.errors import ProviderResponseError
 from compactbench.providers.mock import MockProvider
 
+from backread_exp import cost
 from backread_exp.cost import (
     ARMS,
+    PLAN_FROZEN_AT,
     PROJECT_CAP_USD,
     REQUEST_OVERHEAD_TOKENS,
     Assumptions,
@@ -50,6 +53,7 @@ from backread_exp.cost import (
 )
 from backread_exp.model import FakeModel, Reply, Usage, text_reply, tool_call_reply
 
+ROOT = Path(__file__).resolve().parents[1]
 HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
 
@@ -86,8 +90,18 @@ def unfrozen_repo(tmp_path: Path) -> Path:
     return repo
 
 
+def pin_plan_frozen_at_head(repo: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """Make `repo`'s HEAD the commit `plan-frozen` must point at, and return it."""
+    head = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    monkeypatch.setattr(cost, "PLAN_FROZEN_AT", head)
+    return head
+
+
 @pytest.fixture
-def frozen_repo(unfrozen_repo: Path) -> Path:
+def frozen_repo(unfrozen_repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    pin_plan_frozen_at_head(unfrozen_repo, monkeypatch)
     git(unfrozen_repo, "tag", "plan-frozen")
     return unfrozen_repo
 
@@ -234,14 +248,38 @@ def test_paid_calls_are_refused_outside_a_repository(tmp_path: Path, ledger: Led
         SpendGuard("run", max_usd=10, ledger=ledger, repo=tmp_path)
 
 
-def test_an_annotated_tag_counts(unfrozen_repo: Path) -> None:
+def test_an_annotated_tag_counts(unfrozen_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pin_plan_frozen_at_head(unfrozen_repo, monkeypatch)
     git(unfrozen_repo, "tag", "-a", "plan-frozen", "-m", "freeze")
     assert plan_is_frozen(unfrozen_repo)
 
 
-def test_a_branch_named_like_the_tag_does_not_count(unfrozen_repo: Path) -> None:
+def test_a_branch_named_like_the_tag_does_not_count(
+    unfrozen_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pin_plan_frozen_at_head(unfrozen_repo, monkeypatch)
     git(unfrozen_repo, "branch", "plan-frozen")
     assert not plan_is_frozen(unfrozen_repo)
+
+
+def test_paid_calls_are_refused_once_the_tag_moves(frozen_repo: Path, ledger: Ledger) -> None:
+    git(frozen_repo, "commit", "-q", "--allow-empty", "-m", "edit the plan")
+    git(frozen_repo, "tag", "-f", "plan-frozen")
+    assert not plan_is_frozen(frozen_repo)
+    with pytest.raises(PlanNotFrozenError, match="missing or not at"):
+        SpendGuard("run", max_usd=10, ledger=ledger, repo=frozen_repo)
+    assert not ledger.path.exists()
+
+
+def test_a_tag_on_another_commit_does_not_count(unfrozen_repo: Path) -> None:
+    # The fixture's commit is not the real repository's freeze commit.
+    git(unfrozen_repo, "tag", "plan-frozen")
+    assert not plan_is_frozen(unfrozen_repo)
+
+
+def test_the_guard_and_the_freeze_check_pin_the_same_commit() -> None:
+    script = runpy.run_path(str(ROOT / "scripts" / "check_plan_frozen.py"))
+    assert script["FROZEN_AT"] == PLAN_FROZEN_AT
 
 
 def test_the_tag_allows_paid_calls(frozen_repo: Path, ledger: Ledger) -> None:
