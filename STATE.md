@@ -4,7 +4,7 @@
 
 ## Where We Are
 
-Repository set up: the `backread` tool package and the `backread_exp` experiment package (empty modules), dependency groups, `make ready` / `make verify` / `make test`, and the `verify` check. No experiment logic yet.
+Repository set up, with `make ready` / `make verify` / `make test` and the `verify` check. The practice suite loads, answers score with CompactBench's scorer, and memories come from calling CompactBench's compactor directly (tested with a stub provider only). No reader or arms yet.
 
 ## Features
 
@@ -18,6 +18,8 @@ Repository set up: the `backread` tool package and the `backread_exp` experiment
 ## Recently Done
 
 - Model interface, scripted fake model and Anthropic client (#8)
+- BM25 search module with capped snippets (#7)
+- How memories are produced: calling CompactBench's compactor directly, with [compaction notes](docs/compaction-notes.md) (#5)
 - Practice suite loader and [dataset notes](docs/dataset-notes.md) (#3)
 - Scoring wrapper over CompactBench 0.3.0's scorer, pinned exactly (#4)
 - Package layout, dependency groups and Make targets (#2)

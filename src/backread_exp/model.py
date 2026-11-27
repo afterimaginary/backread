@@ -1,7 +1,8 @@
 """The model interface, the scripted fake model and the Anthropic client.
 
-Every model call in the experiment goes through `Model.complete`. `FakeModel` replays scripted
-replies so the whole harness runs offline; `AnthropicModel` is the only code that calls the API.
+Every reader call in the experiment goes through `Model.complete`. `FakeModel` replays scripted
+replies so the harness runs offline; `AnthropicModel` calls the API. Memories are produced
+through CompactBench's own provider instead (see `backread_exp.compact`).
 Both build their `Reply` from a message in the API's response shape, so the fake and the real
 client hand the rest of the harness the same objects.
 """
