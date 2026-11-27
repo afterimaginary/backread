@@ -5,10 +5,20 @@ import asyncio
 import inspect
 import json
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
+import anthropic
+import httpx2
 import pytest
-from compactbench.providers import CompletionRequest, CompletionResponse, Provider
+from compactbench.providers import (
+    AnthropicProvider,
+    CompletionRequest,
+    CompletionResponse,
+    Provider,
+)
 from compactbench.providers.errors import ProviderResponseError
 from compactbench.providers.mock import MockProvider
 
@@ -22,8 +32,10 @@ from backread_exp.cost import (
     Ledger,
     LedgerEntry,
     LedgerError,
+    PaidRunInProgressError,
     PlanNotFrozenError,
     SpendCapError,
+    SpendError,
     SpendGuard,
     Tokens,
     UnpricedModelError,
@@ -35,7 +47,7 @@ from backread_exp.cost import (
     prompt_tokens_upper_bound,
     worst_case_usd,
 )
-from backread_exp.model import FakeModel, Usage, text_reply, tool_call_reply
+from backread_exp.model import FakeModel, Reply, Usage, text_reply, tool_call_reply
 
 HAIKU = "claude-haiku-5-5"
 SONNET = "claude-sonnet-5-5"
@@ -275,8 +287,10 @@ def test_the_run_cap_stops_a_run_part_way_and_leaves_the_ledger_consistent(
     assert len(entries) == made
     assert len(ledger.path.read_text().splitlines()) == made
     assert sum(e.usd for e in entries) == pytest.approx(guard.run_spent)
+    assert guard.shared_ledger.entries() == entries
     assert guard.run_spent <= 0.05
     # A fresh guard for the same run sees the same spend and refuses at once.
+    guard.close()
     again = SpendGuard("pilot", max_usd=0.05, ledger=ledger, repo=frozen_repo)
     assert again.run_spent == pytest.approx(guard.run_spent)
     assert again.project_spent == pytest.approx(guard.project_spent)
@@ -379,6 +393,48 @@ def test_unpriced_models_are_refused_before_the_call(frozen_repo: Path, ledger: 
         pytest.fail("the call should not be allowed")
 
 
+# One ledger and one paid run per machine.
+
+
+def test_only_one_paid_run_at_a_time(frozen_repo: Path, ledger: Ledger) -> None:
+    first = SpendGuard("one", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with pytest.raises(PaidRunInProgressError):
+        SpendGuard("two", max_usd=1, ledger=ledger, repo=frozen_repo)
+    first.close()
+    with SpendGuard("two", max_usd=1, ledger=ledger, repo=frozen_repo) as second:
+        assert run_until_refused(second, 1) == 1
+    with pytest.raises(SpendError, match="closed"):
+        run_until_refused(second, 1)
+
+
+def test_spend_in_another_worktree_counts_before_it_is_merged(
+    frozen_repo: Path, tmp_path: Path
+) -> None:
+    worktree = tmp_path / "worktree"
+    git(frozen_repo, "worktree", "add", "-q", str(worktree))
+    with SpendGuard(
+        "pilot", max_usd=1, ledger=Ledger(worktree / "results" / "ledger.jsonl"), repo=worktree
+    ) as there:
+        run_until_refused(there, 3)
+        spent_there = there.project_spent
+    # The main checkout's own results/ledger.jsonl has none of it.
+    here_ledger = Ledger(frozen_repo / "results" / "ledger.jsonl")
+    with SpendGuard("main", max_usd=1, ledger=here_ledger, repo=frozen_repo) as here:
+        assert here_ledger.entries() == []
+        assert spent_there > 0
+        assert here.project_spent == pytest.approx(spent_there)
+        assert here.run_spent == 0
+
+
+def test_a_committed_ledger_counts_even_with_no_shared_copy(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    """A fresh clone has no shared copy; the committed ledger still holds the spend."""
+    ledger.append(entry("earlier", 40.0))
+    with SpendGuard("next", max_usd=1, ledger=ledger, repo=frozen_repo) as guard:
+        assert guard.project_spent == pytest.approx(40.0)
+
+
 # The guarded model and provider.
 
 
@@ -434,6 +490,65 @@ def test_guarded_model_refuses_unpriced_models(frozen_repo: Path, ledger: Ledger
     with pytest.raises(UnpricedModelError):
         GuardedModel(inner, guard, max_output_tokens=16_000).complete("s", [], [], "high")
     assert inner.requests == []
+
+
+@dataclass
+class CappedFakeModel(FakeModel):
+    """A fake with a `max_tokens`, like `AnthropicModel`."""
+
+    max_tokens: int = 16_000
+
+
+def test_guarded_model_takes_the_inner_models_output_cap(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    inner = CappedFakeModel([text_reply("A")], name=HAIKU, max_tokens=8_000)
+    assert GuardedModel(inner, guard).max_output_tokens == 8_000
+    with pytest.raises(ValueError, match="differs"):
+        GuardedModel(inner, guard, max_output_tokens=4_000)
+    with pytest.raises(ValueError, match="pass max_output_tokens"):
+        GuardedModel(FakeModel([], name=HAIKU), guard)
+
+
+def status_error(status: int) -> anthropic.APIStatusError:
+    request = httpx2.Request("POST", "https://api.invalid/v1/messages")
+    response = httpx2.Response(status, request=request)
+    error_class = {429: anthropic.RateLimitError, 504: anthropic.InternalServerError}.get(
+        status, anthropic.InternalServerError
+    )
+    return error_class(f"status {status}", response=response, body=None)
+
+
+class ScriptedErrorModel(FakeModel):
+    """Raises the given errors in turn before replying."""
+
+    def __init__(self, errors: list[BaseException]) -> None:
+        super().__init__([text_reply("A")], name=HAIKU)
+        self.errors = errors
+
+    def complete(self, *args: Any, **kwargs: Any) -> Reply:
+        if self.errors:
+            raise self.errors.pop(0)
+        return super().complete(*args, **kwargs)
+
+
+def test_a_rejected_request_is_released_unrecorded(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    model = GuardedModel(
+        ScriptedErrorModel([status_error(429), status_error(500)]), guard, max_output_tokens=1_000
+    )
+    for _ in range(2):
+        with pytest.raises(anthropic.APIStatusError):
+            model.complete("s", [{"role": "user", "content": "q"}], [], "high")
+    assert ledger.entries() == []
+    assert guard.run_spent == 0
+
+
+def test_a_gateway_timeout_counts_its_worst_case(frozen_repo: Path, ledger: Ledger) -> None:
+    guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
+    model = GuardedModel(ScriptedErrorModel([status_error(504)]), guard, max_output_tokens=1_000)
+    with pytest.raises(anthropic.APIStatusError):
+        model.complete("s", [{"role": "user", "content": "q"}], [], "high")
+    assert [e.upper_bound for e in ledger.entries()] == [True]
 
 
 def compactor_request(prompt: str = "Summarise the conversation.") -> CompletionRequest:
@@ -500,6 +615,66 @@ def test_guarded_provider_refuses_before_calling(frozen_repo: Path, ledger: Ledg
     with pytest.raises(SpendCapError):
         asyncio.run(GuardedProvider(inner, guard).complete(compactor_request()))
     assert inner.calls == []
+
+
+class FlakyProvider(Provider):
+    """Fails with the given errors in turn, then answers like CompactBench's Anthropic provider."""
+
+    key = "flaky"
+
+    def __init__(self, errors: list[BaseException]) -> None:
+        self.errors = errors
+        self.calls = 0
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return CompletionResponse("ok", prompt_tokens=500, completion_tokens=900, model=HAIKU)
+
+
+async def no_sleep(seconds: float) -> None:
+    pass
+
+
+def test_guarded_provider_retries_server_errors_one_paid_call_each(
+    frozen_repo: Path, ledger: Ledger
+) -> None:
+    inner = FlakyProvider([status_error(529), status_error(429)])
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    provider = GuardedProvider(inner, guard, sleep=no_sleep)
+    assert asyncio.run(provider.complete(compactor_request())).text == "ok"
+    assert inner.calls == 3
+    # The rejected attempts weren't billed; only the answer is recorded.
+    assert [e.upper_bound for e in ledger.entries()] == [False]
+
+
+def test_guarded_provider_does_not_retry_timeouts(frozen_repo: Path, ledger: Ledger) -> None:
+    request = httpx2.Request("POST", "https://api.invalid/v1/messages")
+    inner = FlakyProvider([anthropic.APITimeoutError(request)])
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with pytest.raises(anthropic.APITimeoutError):
+        asyncio.run(GuardedProvider(inner, guard, sleep=no_sleep).complete(compactor_request()))
+    assert inner.calls == 1
+    assert [e.upper_bound for e in ledger.entries()] == [True]
+
+
+def anthropic_provider(provider_retries: int, client_retries: int) -> AnthropicProvider:
+    """An `AnthropicProvider` with the given retry settings, built without credentials."""
+    provider = AnthropicProvider.__new__(AnthropicProvider)
+    provider._max_retries = provider_retries  # pyright: ignore[reportPrivateUsage]
+    provider._client = SimpleNamespace(max_retries=client_retries)  # pyright: ignore[reportPrivateUsage]
+    return provider
+
+
+@pytest.mark.parametrize(("provider_retries", "client_retries"), [(3, 2), (1, 2), (3, 0)])
+def test_guarded_provider_refuses_an_anthropic_provider_that_retries(
+    frozen_repo: Path, ledger: Ledger, provider_retries: int, client_retries: int
+) -> None:
+    guard = SpendGuard("memories", max_usd=1, ledger=ledger, repo=frozen_repo)
+    with pytest.raises(ValueError, match="may have been billed"):
+        GuardedProvider(anthropic_provider(provider_retries, client_retries), guard)
+    GuardedProvider(anthropic_provider(1, 0), guard)
 
 
 @pytest.mark.integration

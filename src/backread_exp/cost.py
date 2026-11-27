@@ -2,48 +2,62 @@
 
 Every paid call goes through a `SpendGuard`:
 
-    guard = SpendGuard(run_id, max_usd=args.max_usd)
-    with guard.paid_call(model_name, prompt_tokens=..., max_output_tokens=...) as call:
-        reply = model.complete(...)
-        call.record(reply.usage)
+    with SpendGuard(run_id, max_usd=args.max_usd) as guard:
+        with guard.paid_call(model_name, prompt_tokens=..., max_output_tokens=...) as call:
+            reply = model.complete(...)
+            call.record(reply.usage)
 
 `paid_call` refuses the call before it is made if its worst case would take the run past its
 `--max-usd` or the project past `PROJECT_CAP_USD`. `record` prices the call's real usage and
-appends one line to `results/ledger.jsonl`. No guard can be built while the `plan-frozen` tag is
-missing, so no paid call can be made before the plan is frozen.
+appends one line to the ledger. No guard can be built while the `plan-frozen` tag is missing, so
+no paid call can be made before the plan is frozen. `GuardedModel` and `GuardedProvider` do this
+for the reader's calls and the compactor's.
 
 The project cap is a constant here and nothing takes it as a parameter: raising it is a code
 change, visible in a diff.
 
-One paid run at a time: a guard reads the ledger once, when it is built, and keeps its totals in
-memory after that. Calls made from several threads of one run are safe.
+Each call is written to two ledgers. `results/ledger.jsonl` in the checkout is the record that is
+committed with a run's results. A second copy in the repository's shared git directory sees the
+calls of every checkout and worktree on this machine, merged or not. Project spend is the larger
+of the two totals. A guard holds a lock in that shared directory for as long as it is open, so
+only one paid run goes at a time on the machine. It reads the ledgers once, when it is built.
+Threads within one run may share it.
 """
 
 import argparse
+import asyncio
+import fcntl
 import json
 import math
 import os
 import subprocess
 import threading
-from collections.abc import Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import ClassVar, Protocol
+from types import TracebackType
+from typing import IO, Any, ClassVar, Self
 
+import anthropic
 from anthropic import BaseModel
 from anthropic.types import MessageParam, ToolParam
-from compactbench.providers import CompletionRequest, CompletionResponse, Provider
+from compactbench.providers import (
+    AnthropicProvider,
+    CompletionRequest,
+    CompletionResponse,
+    Provider,
+)
 from compactbench.providers.anthropic import MIN_MAX_TOKENS as ANTHROPIC_MIN_MAX_TOKENS
 
-from backread_exp.model import Effort, Model, Reply
+from backread_exp.compact import BUDGETS
+from backread_exp.model import RETRYABLE_ERRORS, Effort, Model, Reply, Usage, retry_delay
 
 PROJECT_CAP_USD = 100.0
 """Total spend allowed over the whole project, every run included."""
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-LEDGER_PATH = REPO_ROOT / "results" / "ledger.jsonl"
 PLAN_FROZEN_TAG = "plan-frozen"
 
 
@@ -65,21 +79,23 @@ class Price:
 
 
 @dataclass(frozen=True, slots=True)
+class LongPrompt:
+    """Higher prices for a prompt over `above` tokens, for models priced by prompt length."""
+
+    above: int
+    price: Price
+
+
+@dataclass(frozen=True, slots=True)
 class PriceTiers:
     """A model's prices, which may depend on how long the prompt is."""
 
     standard: Price
-    long: Price | None = None
-    """Prices for a prompt over `long_above` tokens, for models priced by prompt length."""
-    long_above: int | None = None
+    long: LongPrompt | None = None
 
-    def for_prompt(self, prompt_tokens: int) -> Price:
-        if (
-            self.long is not None
-            and self.long_above is not None
-            and prompt_tokens > self.long_above
-        ):
-            return self.long
+    def for_prompt(self, prompt_tokens: float) -> Price:
+        if self.long is not None and prompt_tokens > self.long.above:
+            return self.long.price
         return self.standard
 
 
@@ -88,8 +104,10 @@ PRICES: dict[str, PriceTiers] = {
     # writes included, and a request over the threshold pays the higher prices for all of it.
     "claude-haiku-5-5": PriceTiers(
         standard=Price(input=0.10, cache_write=0.125, cache_read=0.01, output=0.50),
-        long=Price(input=0.50, cache_write=0.625, cache_read=0.05, output=2.50),
-        long_above=100_000,
+        long=LongPrompt(
+            above=100_000,
+            price=Price(input=0.50, cache_write=0.625, cache_read=0.05, output=2.50),
+        ),
     ),
     "claude-sonnet-5-5": PriceTiers(
         standard=Price(input=2.00, cache_write=2.50, cache_read=0.10, output=10.00),
@@ -97,34 +115,18 @@ PRICES: dict[str, PriceTiers] = {
 }
 
 
-class TokenUsage(Protocol):
-    """Tokens one request used, split the way they are priced (the shape of `model.Usage`)."""
-
-    @property
-    def input(self) -> int | float:
-        """Input tokens read neither from nor into the cache."""
-        ...
-
-    @property
-    def cache_write(self) -> int | float: ...
-
-    @property
-    def cache_read(self) -> int | float: ...
-
-    @property
-    def output(self) -> int | float:
-        """Output tokens, thinking included."""
-        ...
-
-
 @dataclass(frozen=True, slots=True)
 class Tokens:
-    """A plain `TokenUsage`, for estimates."""
+    """Token counts that may be fractional: averages and estimates, not one real request."""
 
     input: float = 0
     cache_write: float = 0
     cache_read: float = 0
     output: float = 0
+
+
+type AnyUsage = Usage | Tokens
+"""A real request's `Usage`, or `Tokens` for an estimate."""
 
 
 def prices_for(model: str) -> PriceTiers:
@@ -135,14 +137,14 @@ def prices_for(model: str) -> PriceTiers:
         raise UnpricedModelError(f"no prices for {model!r}; add them to PRICES first") from None
 
 
-def prompt_tokens(usage: TokenUsage) -> float:
+def prompt_tokens(usage: AnyUsage) -> float:
     """The request's prompt length as pricing counts it: every input token, cached or not."""
     return usage.input + usage.cache_write + usage.cache_read
 
 
-def cost_usd(model: str, usage: TokenUsage) -> float:
+def cost_usd(model: str, usage: AnyUsage) -> float:
     """What one request cost, in US dollars."""
-    price = prices_for(model).for_prompt(math.ceil(prompt_tokens(usage)))
+    price = prices_for(model).for_prompt(prompt_tokens(usage))
     per_million = (
         usage.input * price.input
         + usage.cache_write * price.cache_write
@@ -156,12 +158,25 @@ def worst_case_usd(model: str, *, prompt_tokens: int, max_output_tokens: int) ->
     """The most one request can cost: every prompt token at the dearest input rate, and the full
     output allowance.
 
-    `prompt_tokens` must be an upper bound on the request's prompt. The request body's length in
-    bytes is a safe one when nothing better is known.
+    `prompt_tokens` must be an upper bound on the request's prompt; see
+    `prompt_tokens_upper_bound`.
     """
     price = prices_for(model).for_prompt(prompt_tokens)
     dearest_input = max(price.input, price.cache_write, price.cache_read)
     return (prompt_tokens * dearest_input + max_output_tokens * price.output) / 1_000_000
+
+
+REQUEST_OVERHEAD_TOKENS = 1_000
+"""Tokens a request may carry beyond its text: message framing and the API's tool-use prompt."""
+
+
+def prompt_tokens_upper_bound(*parts: str) -> int:
+    """An upper bound on the prompt tokens of a request made of `parts`.
+
+    No token is shorter than one byte, so the UTF-8 length bounds the token count. It
+    overestimates several times over; it only decides whether a call may start.
+    """
+    return sum(len(part.encode()) for part in parts) + REQUEST_OVERHEAD_TOKENS
 
 
 # The ledger.
@@ -185,9 +200,9 @@ class LedgerEntry:
 
 
 class Ledger:
-    """The append-only file of every paid call, one JSON object per line."""
+    """An append-only file of paid calls, one JSON object per line."""
 
-    def __init__(self, path: Path = LEDGER_PATH) -> None:
+    def __init__(self, path: Path) -> None:
         self.path = path
 
     def entries(self) -> list[LedgerEntry]:
@@ -210,6 +225,11 @@ class Ledger:
             file.write(line)
             file.flush()
             os.fsync(file.fileno())
+
+
+def spent(entries: Sequence[LedgerEntry], run_id: str | None = None) -> float:
+    """Dollars in `entries`, or in those of one run."""
+    return sum(e.usd for e in entries if run_id is None or e.run_id == run_id)
 
 
 # The guard.
@@ -235,6 +255,10 @@ class LedgerError(SpendError):
     """The ledger can't be read, so project spend is unknown."""
 
 
+class PaidRunInProgressError(SpendError):
+    """Another paid run on this machine holds the lock."""
+
+
 def plan_is_frozen(repo: Path = REPO_ROOT) -> bool:
     """Whether the repository has the `plan-frozen` tag."""
     tag = f"refs/tags/{PLAN_FROZEN_TAG}^{{commit}}"
@@ -246,21 +270,27 @@ def plan_is_frozen(repo: Path = REPO_ROOT) -> bool:
     return result.returncode == 0
 
 
-REQUEST_OVERHEAD_TOKENS = 1_000
-"""Tokens a request may carry beyond its text: message framing and the API's tool-use prompt."""
+def shared_spend_dir(repo: Path) -> Path:
+    """`backread/` in the repository's shared git directory, common to all its worktrees."""
+    result = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return Path(result.stdout.strip()) / "backread"
 
 
-def prompt_tokens_upper_bound(*parts: str) -> int:
-    """An upper bound on the prompt tokens of a request made of `parts`.
+def is_unbilled(error: BaseException) -> bool:
+    """Whether the API rejected the request with a status, so nothing was billed.
 
-    No token is shorter than one byte, so the UTF-8 length bounds the token count. It
-    overestimates several times over; it only decides whether a call may start.
+    A 504 is left out: the request may have run before the gateway gave up.
     """
-    return sum(len(part.encode()) for part in parts) + REQUEST_OVERHEAD_TOKENS
+    return isinstance(error, anthropic.APIStatusError) and error.status_code != 504
 
 
 class SpendGuard:
-    """Prices, logs and caps every paid call of one run."""
+    """Prices, logs and caps every paid call of one run. Close it, or use it in a `with`."""
 
     def __init__(
         self,
@@ -277,12 +307,35 @@ class SpendGuard:
         _check_max_usd(max_usd)
         self.run_id = run_id
         self.max_usd = max_usd
-        self.ledger = ledger or Ledger()
-        entries = self.ledger.entries()
-        self._project_spent = sum(entry.usd for entry in entries)
-        self._run_spent = sum(entry.usd for entry in entries if entry.run_id == run_id)
+        self.ledger = ledger or Ledger(repo / "results" / "ledger.jsonl")
+        shared_dir = shared_spend_dir(repo)
+        self.shared_ledger = Ledger(shared_dir / "ledger.jsonl")
+        self._lock_file = _lock(shared_dir / "paid-run.lock")
+        try:
+            committed, shared = self.ledger.entries(), self.shared_ledger.entries()
+        except LedgerError:
+            self.close()
+            raise
+        self._project_spent = max(spent(committed), spent(shared))
+        self._run_spent = max(spent(committed, run_id), spent(shared, run_id))
         self._reserved = 0.0
         self._lock = threading.Lock()
+
+    def close(self) -> None:
+        """Release the machine-wide paid-run lock."""
+        if not self._lock_file.closed:
+            self._lock_file.close()  # closing the file releases the lock
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
 
     @property
     def project_spent(self) -> float:
@@ -298,14 +351,18 @@ class SpendGuard:
     def paid_call(
         self, model: str, *, prompt_tokens: int, max_output_tokens: int
     ) -> Generator["PaidCall"]:
-        """Allow one call, or raise `SpendCapError` before it is made.
+        """Allow one API request, or raise `SpendCapError` before it is made.
 
-        The call's worst case is held against both caps until it is recorded, so calls in
-        flight at the same time can't overshoot together. A call that returns must be recorded
-        with its usage. A call that raises before it is recorded may still have been billed (a
-        timeout, or a refusal a wrapper turned into an error), so its worst case is recorded as
-        an upper bound and the error re-raised. Keep the block to the model call alone.
+        The request's worst case is held against both caps until it is recorded, so requests in
+        flight at the same time can't overshoot together. A request that returns must be
+        recorded with its usage. One the API rejected with a status (a 429, a 5xx other than a
+        504, a 400) wasn't billed and is released. Any other error may come after billing (a
+        timeout, or a refusal a wrapper turned into an error), so the worst case is recorded as
+        an upper bound. Keep the block to one request: retries of anything but unbilled errors
+        each need their own `paid_call`.
         """
+        if self._lock_file.closed:
+            raise SpendError("this guard is closed")
         worst = worst_case_usd(
             model, prompt_tokens=prompt_tokens, max_output_tokens=max_output_tokens
         )
@@ -325,9 +382,12 @@ class SpendGuard:
         call = PaidCall(self, model, worst)
         try:
             yield call
-        except BaseException:
+        except BaseException as error:
             if not call.recorded:
-                self._append(call, None)
+                if is_unbilled(error):
+                    self._release(call)
+                else:
+                    self._append(call, None)
             raise
         finally:
             call.closed = True
@@ -335,7 +395,12 @@ class SpendGuard:
             self._append(call, None)
             raise RuntimeError(f"a paid call to {model} returned without being recorded")
 
-    def _append(self, call: "PaidCall", usage: TokenUsage | None) -> LedgerEntry:
+    def _release(self, call: "PaidCall") -> None:
+        with self._lock:
+            self._reserved -= call.worst_usd
+        call.recorded = True
+
+    def _append(self, call: "PaidCall", usage: AnyUsage | None) -> LedgerEntry:
         """Record `usage`, or the call's worst case when its usage is unknown."""
         if usage is None:
             usd, tokens, upper_bound = call.worst_usd, (0, 0, 0, 0), True
@@ -347,11 +412,13 @@ class SpendGuard:
             datetime.now(UTC).isoformat(timespec="seconds"),
             self.run_id,
             call.model,
-            *(int(count) for count in tokens),
+            *(round(count) for count in tokens),
             usd=usd,
             upper_bound=upper_bound,
         )
         with self._lock:
+            # The shared copy first: if writing the second fails, the cap still counts the call.
+            self.shared_ledger.append(entry)
             self.ledger.append(entry)
             self._reserved -= call.worst_usd
             self._project_spent += usd
@@ -360,8 +427,21 @@ class SpendGuard:
         return entry
 
 
+def _lock(path: Path) -> IO[str]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = path.open("a")
+    try:
+        fcntl.flock(file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        file.close()
+        raise PaidRunInProgressError(
+            f"another paid run holds {path}; paid runs go one at a time"
+        ) from None
+    return file
+
+
 class PaidCall:
-    """One allowed call, waiting for its usage."""
+    """One allowed request, waiting for its usage."""
 
     def __init__(self, guard: SpendGuard, model: str, worst_usd: float) -> None:
         self._guard = guard
@@ -370,8 +450,8 @@ class PaidCall:
         self.recorded = False
         self.closed = False
 
-    def record(self, usage: TokenUsage) -> LedgerEntry:
-        """Price the call's real usage and append it to the ledger."""
+    def record(self, usage: AnyUsage) -> LedgerEntry:
+        """Price the request's real usage and append it to the ledger."""
         if self.recorded or self.closed:
             raise RuntimeError("record a call once, inside its `paid_call` block")
         return self._guard._append(self, usage)  # pyright: ignore[reportPrivateUsage]
@@ -380,10 +460,22 @@ class PaidCall:
 class GuardedModel:
     """A `Model` whose every call goes through a `SpendGuard`. The reader's paid calls use it.
 
-    `max_output_tokens` must be the inner model's `max_tokens`.
+    The worst case uses the inner model's `max_tokens` when it has one (`AnthropicModel` does);
+    otherwise pass `max_output_tokens`. Extra keyword arguments to `complete` are passed through.
     """
 
-    def __init__(self, inner: Model, guard: SpendGuard, *, max_output_tokens: int) -> None:
+    def __init__(
+        self, inner: Model, guard: SpendGuard, *, max_output_tokens: int | None = None
+    ) -> None:
+        inner_cap: object = getattr(inner, "max_tokens", None)
+        if isinstance(inner_cap, int):
+            if max_output_tokens is not None and max_output_tokens != inner_cap:
+                raise ValueError(
+                    f"max_output_tokens {max_output_tokens} differs from the model's {inner_cap}"
+                )
+            max_output_tokens = inner_cap
+        if max_output_tokens is None:
+            raise ValueError("pass max_output_tokens: the model has no max_tokens")
         self.inner = inner
         self.guard = guard
         self.max_output_tokens = max_output_tokens
@@ -399,13 +491,16 @@ class GuardedModel:
         tools: Sequence[ToolParam],
         effort: Effort,
         cache_breakpoints: Sequence[int] = (),
+        **options: Any,
     ) -> Reply:
-        request = json.dumps([list(messages), list(tools)], default=_block_dict)
+        request = json.dumps([list(messages), list(tools), options], default=_block_dict)
         bound = prompt_tokens_upper_bound(system, request)
         with self.guard.paid_call(
             self.name, prompt_tokens=bound, max_output_tokens=self.max_output_tokens
         ) as call:
-            reply = self.inner.complete(system, messages, tools, effort, cache_breakpoints)
+            reply = self.inner.complete(
+                system, messages, tools, effort, cache_breakpoints, **options
+            )
             call.record(reply.usage)
         return reply
 
@@ -418,17 +513,38 @@ def _block_dict(block: object) -> object:
 
 
 class GuardedProvider(Provider):
-    """A CompactBench `Provider` whose every call goes through a `SpendGuard`.
+    """A CompactBench `Provider` whose every request goes through a `SpendGuard`.
 
     Memory production calls the model through CompactBench's providers, not `Model`, so its
-    paid calls use this.
+    paid calls use this. Each request gets its own `paid_call`, so an inner provider must not
+    retry anything that may have been billed. A CompactBench `AnthropicProvider` therefore needs
+    `max_retries=1` (it then retries only 429s, which aren't billed) and an SDK client with
+    `max_retries=0`. Server errors other than 504 are retried here, one `paid_call` per attempt.
     """
 
     key: ClassVar[str] = "guarded"
 
-    def __init__(self, inner: Provider, guard: SpendGuard) -> None:
+    def __init__(
+        self,
+        inner: Provider,
+        guard: SpendGuard,
+        *,
+        max_attempts: int = 6,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
+        if isinstance(inner, AnthropicProvider):
+            provider_retries: object = inner._max_retries  # pyright: ignore[reportPrivateUsage]
+            client_retries: object = getattr(inner._client, "max_retries", None)  # pyright: ignore[reportPrivateUsage]
+            if provider_retries != 1 or client_retries != 0:
+                raise ValueError(
+                    "the inner AnthropicProvider would retry requests that may have been billed: "
+                    f"it needs max_retries=1 (has {provider_retries}) and an SDK client with "
+                    f"max_retries=0 (has {client_retries})"
+                )
         self.inner = inner
         self.guard = guard
+        self.max_attempts = max_attempts
+        self._sleep = sleep
 
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
         schema = json.dumps(request.json_schema) if request.json_schema is not None else ""
@@ -437,21 +553,29 @@ class GuardedProvider(Provider):
         )
         # CompactBench's Anthropic provider raises a smaller cap to this.
         max_output = max(request.max_tokens, ANTHROPIC_MIN_MAX_TOKENS)
-        with self.guard.paid_call(
-            request.model, prompt_tokens=bound, max_output_tokens=max_output
-        ) as call:
-            response = await self.inner.complete(request)
-            # CompactBench's Anthropic provider reports the uncached input as `prompt_tokens` and
-            # the cache counts in `raw`.
-            call.record(
-                Tokens(
-                    input=response.prompt_tokens,
-                    cache_write=int(response.raw.get("cache_creation_input_tokens") or 0),
-                    cache_read=int(response.raw.get("cache_read_input_tokens") or 0),
-                    output=response.completion_tokens,
-                )
-            )
-        return response
+        attempt = 1
+        while True:
+            try:
+                with self.guard.paid_call(
+                    request.model, prompt_tokens=bound, max_output_tokens=max_output
+                ) as call:
+                    response = await self.inner.complete(request)
+                    # CompactBench's Anthropic provider reports the uncached input as
+                    # `prompt_tokens` and the cache counts in `raw`.
+                    call.record(
+                        Usage(
+                            input=response.prompt_tokens,
+                            cache_write=int(response.raw.get("cache_creation_input_tokens") or 0),
+                            cache_read=int(response.raw.get("cache_read_input_tokens") or 0),
+                            output=response.completion_tokens,
+                        )
+                    )
+                return response
+            except RETRYABLE_ERRORS as error:
+                if not is_unbilled(error) or attempt >= self.max_attempts:
+                    raise
+                await self._sleep(retry_delay(error, attempt))
+                attempt += 1
 
 
 # The run cap on the command line.
@@ -486,6 +610,15 @@ def _check_max_usd(value: float) -> None:
 
 ARMS = ("floor", "summary", "summary-big", "search", "search-nudged", "ceiling")
 
+_SMALL_MEMORY, _BIG_MEMORY = BUDGETS
+MEMORY_TOKENS = {
+    "summary": _SMALL_MEMORY,
+    "summary-big": _BIG_MEMORY,
+    "search": _SMALL_MEMORY,
+    "search-nudged": _SMALL_MEMORY,
+}
+"""The memory each arm shows, at its full budget."""
+
 
 @dataclass(frozen=True, slots=True)
 class Assumptions:
@@ -514,10 +647,6 @@ class Assumptions:
 
     def searches_in(self, arm: str) -> int:
         return {"search": self.searches, "search-nudged": self.searches_nudged}.get(arm, 0)
-
-
-MEMORY_TOKENS = {"summary": 1024, "summary-big": 4096, "search": 1024, "search-nudged": 1024}
-"""The memory each arm shows, at its full budget."""
 
 
 def assumed_question(
@@ -568,12 +697,12 @@ class Estimate:
     usd: float
 
 
-def estimate(model: str, requests: Sequence[TokenUsage], *, times: float = 1) -> Estimate:
+def estimate(model: str, requests: Sequence[AnyUsage], *, times: float = 1) -> Estimate:
     """Price `requests`, repeated `times` over.
 
     Before the pilot: `estimate(model, assumed_question(arm, ...), times=questions)`. After it:
-    the pilot's measured requests for an arm, with `times` scaling the pilot's questions up to
-    the run's. Each request is priced on its own, so a long prompt pays its higher tier.
+    the pilot's measured usages for an arm, with `times` scaling the pilot's questions up to the
+    run's. Each request is priced on its own, so a long prompt pays its higher tier.
     """
     return Estimate(
         requests=len(requests) * times,
