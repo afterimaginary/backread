@@ -3,12 +3,14 @@
 Commands:
 
 - `memories`: produce the compacted memories the arms read (`backread_exp.memories`).
+- `run`: run a grid of arms and questions (`backread_exp.grid`).
+- `estimate`: estimate a run, or the core grid (`backread_exp.grid`).
 """
 
 import argparse
 from collections.abc import Sequence
 
-from backread_exp import memories
+from backread_exp import grid, memories
 
 
 def parser() -> argparse.ArgumentParser:
@@ -17,6 +19,7 @@ def parser() -> argparse.ArgumentParser:
     )
     commands = root.add_subparsers(title="commands", required=True)
     memories.add_parser(commands)
+    grid.add_parsers(commands)
     return root
 
 
