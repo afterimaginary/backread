@@ -2,7 +2,7 @@
 
 **A Claude Code plugin that lets the agent search its own conversation from before a compaction, so it can get back the details the summary dropped.**
 
-When a long session fills its context, Claude Code replaces the conversation with a summary and carries on. Summaries lose things: a port number, who owns a key, which ticket a task is waiting on. The full conversation is still on disk, but as a large raw file the agent has no easy way to search. backread gives the agent a keyword search over it, and a line after each compaction telling it the search is there.
+When a long session fills its context, Claude Code replaces the conversation with a summary and carries on. Summaries lose things: a port number, who owns a key, which ticket a task is waiting on. The full conversation is still on disk, but as a large raw file the agent has no targeted way to search. backread gives the agent a keyword search over it, and a line after each compaction telling it the search is there.
 
 ```text
 /plugin marketplace add afterimaginary/backread
@@ -11,14 +11,14 @@ When a long session fills its context, Claude Code replaces the conversation wit
 
 ## Does it help?
 
-Yes, in a controlled test run before the plugin was built. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
+Yes, in a controlled test run before the plugin was built, with direct questions rather than a live task. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/charts/main-dark.svg">
   <img alt="Score against mean tokens per question for each arm on claude-haiku-5-5, with 95% intervals: summary 0.53, summary-big 0.72, search 0.80, search-nudged 0.83, ceiling 0.95, floor 0.00" src="results/charts/main-light.svg">
 </picture>
 
-The test also found where search doesn't help: the agent searches when the summary is missing something, but rarely when the summary confidently states an outdated value. [The test behind it](#the-test-behind-it) has the method and every hypothesis, and [REPORT.md](REPORT.md) is the full write-up.
+The test also found a blind spot: the agent nearly always searched when the summary had left something out, but much less often when the summary gave a wrong answer, and seldom fixed those. [The test behind it](#the-test-behind-it) has the method and every hypothesis, and [REPORT.md](REPORT.md) is the full write-up.
 
 ## What it looks like
 
@@ -40,7 +40,7 @@ In this [real session](docs/trial-session.md), the user asked Claude Code to dro
 
 The plugin has three parts:
 
-- **The `backread` command.** `backread search <words>` returns up to 3 excerpts (500 characters max), each with a handle; `backread get <handle>` prints one record in full. It searches the conversation before the last compaction, including tool output and subagents.
+- **The `backread` command.** `backread search <words>` returns up to 3 excerpts (500 characters max), each with a handle; `backread get <handle>` prints a record, up to 4,000 characters at a time. It searches the conversation before the last compaction, including tool output and subagents, with the same search code and caps as the test.
 - **A hook** that runs after each compaction and adds one line to the agent's context, naming the command and this session's transcript:
 
   ```text

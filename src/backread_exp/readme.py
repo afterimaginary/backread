@@ -74,6 +74,7 @@ def expected(
         f"Score against mean tokens per question for each arm on {model}, with 95% intervals: "
         + ", ".join(f"{arm} {score(arm)}" for arm in CHART_ORDER),
         f"{len(main['cases'])} long synthetic working conversations",
+        f"On {len(main['cases'])} long conversations, each compacted five times",
         f"The main run asked {' or '.join(f'{n:,}' for n in per_arm)} questions in each arm.",
         f"{_word(len(h))} hypotheses were fixed in [PLAN.md](PLAN.md) before any paid run."
         f" {_word(passed)} passed.",
