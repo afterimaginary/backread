@@ -109,14 +109,21 @@ def expected(
             f"A second model, `{second['model']}`, ran a smaller grid",
         ]
     third = summary.get("third_model")
+    shared: dict[str, Any] = summary.get("shared_all") or {}
+
+    def shared_score(arm: str, run: str) -> str:
+        return fmt_num(shared[arm][run]["score"], 2)
+
     if third is not None:
         fragments += [
             f"| `{third['model']}` third-model run | {_usd(parts[labels['third-model-']])} |",
             f"`{third['model']}` repeated it",
-            f"A stronger reader doesn't remove the need: on `{third['model']}`, the summary alone"
-            f" scored {fmt_num(third['arms']['summary']['score']['point'], 2)}, the bigger summary"
-            f" {fmt_num(third['arms']['summary-big']['score']['point'], 2)} and the summary plus"
-            f" search {fmt_num(third['arms']['search']['score']['point'], 2)}.",
+            f"On the {shared['summary']['questions']:,} questions after the fifth compaction"
+            " that all three models answered, the summary alone scored"
+            f" {shared_score('summary', 'main')} on `{model}` and"
+            f" {shared_score('summary', 'third_model')} on `{third['model']}`;"
+            f" with search, {shared_score('search', 'main')} and"
+            f" {shared_score('search', 'third_model')}.",
         ]
     return fragments
 
@@ -146,6 +153,15 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
         return min(among, key=per_correct)
 
     better = [a for a in arms if arms[a]["score"]["point"] > arms["summary"]["score"]["point"]]
+    third = summary.get("third_model")
+    third_arms: dict[str, Any] = third["arms"] if third else {}
+
+    def third_close_in_cost() -> bool:
+        if not third_arms:
+            return False
+        search, big = (third_arms[a]["usd_per_correct"] for a in ("search", "summary-big"))
+        return search is not None and big is not None and abs(search - big) <= 0.05 * big
+
     return {
         "used fewer tokens per question than the bigger summary": tokens("search")
         < tokens("summary-big"),
@@ -157,6 +173,9 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
         "`floor` scores zero": arms["floor"]["score"]["point"] == 0,
         "Among the arms that score higher, `search` is cheapest.": bool(better)
         and cheapest(better) == "search",
+        "A stronger reader doesn't remove the need.": bool(third_arms)
+        and third_arms["search"]["score"]["point"] > third_arms["summary-big"]["score"]["point"],
+        "search cost about as much per correct answer as the bigger summary": third_close_in_cost(),
     }
 
 
