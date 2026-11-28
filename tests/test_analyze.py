@@ -407,6 +407,28 @@ def test_second_model_and_shared_questions() -> None:
     assert [h["verdict"] for h in out["hypotheses"]] == ["pass"] * 4
 
 
+def test_third_model_beside_the_other_two() -> None:
+    third = make_run(
+        [
+            trace(a, c, 4, k, f, 1, model="opus", searches=0)
+            for a in ("summary", "search")
+            for c, k, f in (("c1", "q3", DO), ("c2", "q2", NP))
+        ],
+        ORDER,
+    )
+    out = summarize(make_run(main_traces(), ORDER), second_model=second_model(), third_model=third)
+    assert out["third_model"]["model"] == "opus"
+    assert out["shared_all"]["search"] == {
+        "questions": 2,
+        "main": {"score": 0.125, "search_rate": 1.0},
+        "second_model": {"score": 0.25, "search_rate": 1.0},
+        "third_model": {"score": 0.25, "search_rate": 0.0},
+    }
+    assert [h["verdict"] for h in out["hypotheses"]] == ["pass"] * 4
+    alone = summarize(make_run(main_traces(), ORDER))
+    assert alone["third_model"] is None and alone["shared_all"] is None
+
+
 def test_interval_picks_indexes_24_and_974() -> None:
     values: list[float | None] = [float(i) for i in range(1000)]
     random.Random(0).shuffle(values)

@@ -192,3 +192,19 @@ def test_the_committed_report_names_only_known_blocks() -> None:
     assert names
     for name in names:
         document.block_for(name)
+
+
+def test_third_model_block(summary: dict[str, Any], chart_dir: Path) -> None:
+    assert contents(rewrite(doc("third-model"), sources(summary, chart_dir)), "third-model") == (
+        "No third-model run yet."
+    )
+    third = {**summary["second_model"], "model": "opus"}
+    shared = {
+        arm: {**s, "third_model": s["second_model"]}
+        for arm, s in summary["shared_questions"].items()
+    }
+    full = {**summary, "third_model": third, "shared_all": shared}
+    text = rewrite(doc("runs", "third-model"), sources(full, chart_dir))
+    assert "**Third model (an extra, added after the plan):**" in contents(text, "runs")
+    assert "On the questions all three models answered:" in contents(text, "third-model")
+    assert "Score, `opus`" in contents(text, "third-model")
