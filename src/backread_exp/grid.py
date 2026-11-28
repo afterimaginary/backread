@@ -77,10 +77,18 @@ from backread_exp.trace import QuestionId, TraceWriter, read_traces
 
 MAIN_MODEL = "claude-haiku-5-5"
 SECOND_MODEL = "claude-sonnet-5-5"
+THIRD_MODEL = "claude-opus-5-5"
+"""An extra reader added after the plan: the second-model run's arms and question set again, on a
+stronger model. It decides no hypothesis and is not part of the core grid."""
 FAKE = "fake"
 FAKE_PRICED_AS = MAIN_MODEL
 
-DEFAULT_EFFORT: dict[str, Effort] = {MAIN_MODEL: "high", SECOND_MODEL: "high", FAKE: "high"}
+DEFAULT_EFFORT: dict[str, Effort] = {
+    MAIN_MODEL: "high",
+    SECOND_MODEL: "high",
+    THIRD_MODEL: "high",
+    FAKE: "high",
+}
 """Both runs at `high`. PLAN.md's Reader table had the second model at `medium`; it moved to `high`
 after the pilot, as recorded in PLAN.md's Deviations."""
 
@@ -103,7 +111,9 @@ def add_parsers(commands: "argparse._SubParsersAction[argparse.ArgumentParser]")
     )
     run.add_argument("--arms", nargs="+", choices=ARMS, required=True)
     run.add_argument("--cases", type=positive, required=True, help="the first N cases")
-    run.add_argument("--model", required=True, help=f"{MAIN_MODEL}, {SECOND_MODEL} or {FAKE}")
+    run.add_argument(
+        "--model", required=True, help=f"{MAIN_MODEL}, {SECOND_MODEL}, {THIRD_MODEL} or {FAKE}"
+    )
     add_max_usd_argument(run)
     add_run_shape_arguments(run)
     run.add_argument("--run-id", help="defaults to <set>-<model>; reuse one to resume")
@@ -197,7 +207,7 @@ def spec_for(
     effort = effort or DEFAULT_EFFORT.get(model)
     if effort is None:
         raise RunError(f"no default effort for {model!r}; pass --effort")
-    default_set: QuestionSet = "second-model" if model == SECOND_MODEL else "main"
+    default_set: QuestionSet = "second-model" if model in (SECOND_MODEL, THIRD_MODEL) else "main"
     return RunSpec(model, effort, question_set or default_set, tuple(arms), cases)
 
 

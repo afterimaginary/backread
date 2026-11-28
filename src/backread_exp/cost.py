@@ -131,6 +131,9 @@ PRICES: dict[str, PriceTiers] = {
     "claude-sonnet-5-5": PriceTiers(
         standard=Price(input=2.00, cache_write=2.50, cache_read=0.10, output=10.00),
     ),
+    "claude-opus-5-5": PriceTiers(
+        standard=Price(input=4.00, cache_write=5.00, cache_read=0.20, output=20.00),
+    ),
 }
 
 
@@ -929,10 +932,28 @@ SONNET_MEDIUM = replace(
 )
 """As `SONNET_HIGH`, at `medium` (`results/calibration/reader-sonnet-medium`)."""
 
+OPUS_HIGH = replace(
+    PILOT,
+    source="a sample (claude-opus-5-5, high, 24 questions per arm)",
+    output_per_request={
+        **PILOT.output_per_request,
+        "summary": 71,
+        "summary-big": 104,
+        "search": 94,
+        "search-nudged": 92,
+    },
+    tool_rounds={"search": {0: 3, 1: 5, 2: 12, 3: 4}, "search-nudged": {1: 2, 2: 16, 3: 6}},
+    search_result=304,
+)
+"""`claude-opus-5-5` at `high` on its four arms, from a paid sample: the second-model question set
+on the pilot's 3 cases (`results/calibration/reader-opus-high`). `floor` and `ceiling`, which it
+never runs, keep the pilot's numbers."""
+
 ASSUMPTIONS: dict[tuple[str, Effort], Assumptions] = {
     ("claude-haiku-5-5", "high"): PILOT,
     ("claude-sonnet-5-5", "high"): SONNET_HIGH,
     ("claude-sonnet-5-5", "medium"): SONNET_MEDIUM,
+    ("claude-opus-5-5", "high"): OPUS_HIGH,
 }
 
 

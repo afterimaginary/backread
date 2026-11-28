@@ -13,6 +13,7 @@ import pytest
 from backread_exp.analyze import manifest_case_order
 from backread_exp.arms import Arm
 from backread_exp.cost import (
+    OPUS_HIGH,
     PILOT,
     REPO_ROOT,
     SONNET_HIGH,
@@ -29,6 +30,7 @@ MEASURED: list[tuple[Assumptions, str, Path]] = [
     (PILOT, "claude-haiku-5-5", RESULTS / "runs" / "main-claude-haiku-5-5"),
     (SONNET_HIGH, "claude-sonnet-5-5", RESULTS / "calibration" / "reader-sonnet-high"),
     (SONNET_MEDIUM, "claude-sonnet-5-5", RESULTS / "calibration" / "reader-sonnet-medium"),
+    (OPUS_HIGH, "claude-opus-5-5", RESULTS / "calibration" / "reader-opus-high"),
 ]
 SEARCH_ARMS = ("search", "search-nudged")
 CASES = frozenset(manifest_case_order()[:PILOT_CASES])

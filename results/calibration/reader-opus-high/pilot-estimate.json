@@ -1,0 +1,55 @@
+{
+  "model": "claude-opus-5-5",
+  "counter": "token-counting endpoint",
+  "assumptions": "the pilot (claude-haiku-5-5, high, 111 questions per arm), borrowed: none measured for claude-opus-5-5 at high",
+  "questions": 96,
+  "total_usd": 2.8256014414414414,
+  "total": {
+    "requests": 149.6216216216216,
+    "input": 549535.4954954955,
+    "cache_write": 0.0,
+    "cache_read": 0.0,
+    "output": 31372.972972972973,
+    "usd": 2.8256014414414414
+  },
+  "by_arm": {
+    "summary": {
+      "questions": 24,
+      "requests": 24.0,
+      "input": 53384.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 4176.0,
+      "usd": 0.297056
+    },
+    "summary-big": {
+      "questions": 24,
+      "requests": 24.0,
+      "input": 172416.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 5160.0,
+      "usd": 0.792864
+    },
+    "search": {
+      "questions": 24,
+      "requests": 38.7027027027027,
+      "input": 115713.87387387388,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 9327.351351351352,
+      "usd": 0.6494025225225225
+    },
+    "search-nudged": {
+      "questions": 24,
+      "requests": 62.91891891891891,
+      "input": 208021.6216216216,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 12709.621621621622,
+      "usd": 1.0862789189189188
+    }
+  },
+  "long_prompts": [],
+  "assumed_memories": 0
+}
