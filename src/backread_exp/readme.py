@@ -113,6 +113,10 @@ def expected(
         fragments += [
             f"| `{third['model']}` third-model run | {_usd(parts[labels['third-model-']])} |",
             f"`{third['model']}` repeated it",
+            f"A stronger reader doesn't remove the need: on `{third['model']}`, the summary alone"
+            f" scored {fmt_num(third['arms']['summary']['score']['point'], 2)}, the bigger summary"
+            f" {fmt_num(third['arms']['summary-big']['score']['point'], 2)} and the summary plus"
+            f" search {fmt_num(third['arms']['search']['score']['point'], 2)}.",
         ]
     return fragments
 

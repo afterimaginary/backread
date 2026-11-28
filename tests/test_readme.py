@@ -117,3 +117,12 @@ def test_a_lost_second_model_is_caught(
 ) -> None:
     found = readme.problems(text, {**summary, "second_model": None}, ledger, PICKS)
     assert found == ["mentions a second-model run, but the summary has no second model"]
+
+
+def test_a_moved_third_model_score_is_caught(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    moved = copy.deepcopy(summary)
+    moved["third_model"]["arms"]["search"]["score"]["point"] = 0.70
+    found = readme.problems(text, moved, ledger, PICKS)
+    assert any("the summary plus search 0.70." in p for p in found)
