@@ -13,7 +13,7 @@ Each chart is written four times as `<name>-<theme>.<format>`, with `light` and 
 | Name | Shows |
 | --- | --- |
 | `main` | Score against mean tokens per question (log scale) for `summary`, `summary-big`, `search` and `search-nudged`, with 95% intervals; `floor` and `ceiling` as dashed reference lines, labelled at the right edge with their tokens per question. Thin lines join `summary` to `summary-big`, and `summary` to `search` to `search-nudged`. The subtitle gives the model, cases and questions per arm |
-| `three-models` | Score for each of the three models in each of the four arms, as grouped bars, on the questions all three answered (after the fifth compaction), each bar labelled with its score. This is the README's lead chart |
+| `three-models` | Score for each of the three models in each of the four arms, as grouped bars, on the questions all three answered (after the fifth compaction), each bar labelled with its score, the arms named in plain words ("4x summary", "Summary + search"). This is the README's lead chart |
 | `recovery-by-state` | Recovery rate on *held*, *missing* and *misled* questions for both search arms, each bar labelled with the share that searched |
 | `stale-and-trap` | Stale-answer rate and trap rate per arm, with 95% intervals and counts |
 | `cycles` | Each arm's score at cycle 0 and cycle 4 (the first and last cycle every arm was asked at), as a slope chart |

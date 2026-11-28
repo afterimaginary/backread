@@ -837,6 +837,16 @@ def flip_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
     return fig
 
 
+ARM_WORDS = {
+    "summary": "Summary",
+    "summary-big": "4x summary",
+    "search": "Summary + search",
+    "search-nudged": "Search + nudge",
+}
+"""Plain names for the arms on the `three-models` axis, which the README shows before it explains
+the arms. The alt text keeps the arm names."""
+
+
 def three_models_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
     """Score per arm for each of the three models, on the questions all three answered."""
     shared = summary.get("shared_all")
@@ -851,11 +861,11 @@ def three_models_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
     )
     shown = [arm for arm in ARMS if arm in shared]
     counts = {shared[arm]["questions"] for arm in shown}
-    n = f"{counts.pop():,}" if len(counts) == 1 else "the"
+    same = f"The same {counts.pop():,}" if len(counts) == 1 else "The same"
     fig = _figure(
         theme,
-        "Score by model",
-        f"The same {n} questions per arm, asked after the fifth compaction",
+        "Search helps every model; a stronger model alone doesn't",
+        f"{same} questions per arm, asked after the fifth compaction",
     )
     _legend_marks(
         fig,
@@ -886,7 +896,7 @@ def three_models_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
                 color=theme.ink,
                 zorder=6,
             )
-    ax.set_xticks(range(len(shown)), shown)
+    ax.set_xticks(range(len(shown)), [ARM_WORDS.get(arm, arm) for arm in shown])
     ax.set_xlim(-0.55, len(shown) - 0.45)
     ax.set_ylim(0, 1.0)
     ax.yaxis.set_major_locator(FixedLocator([0, 0.25, 0.5, 0.75, 1.0]))
