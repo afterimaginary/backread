@@ -41,6 +41,7 @@ The runs this report reads:
 - **Main run:** `claude-haiku-5-5` at effort `high`, 48 cases; arms `floor`, `summary`, `summary-big`, `search`, `search-nudged`, `ceiling`; 1,802 questions per arm, 10,812 in all.
 - **Second `summary` run:** the `summary` arm asked again; 1,694 questions have a summary state in both runs.
 - **Second model:** `claude-sonnet-5-5` at effort `high`, 48 cases; arms `summary`, `summary-big`, `search`, `search-nudged`; 384 questions per arm.
+- **Third model (an extra, added after the plan):** `claude-opus-5-5` at effort `high`, 48 cases; arms `summary`, `summary-big`, `search`, `search-nudged`; 384 questions per arm.
 
 <!-- /generated:runs -->
 
@@ -304,8 +305,9 @@ Everything the project paid for, from the spend ledger:
 | Main run (pilot included) | 15,992 | $14.14 |
 | Second `summary` run | 1,802 | $0.55 |
 | Second model | 2,600 | $21.41 |
-| Calibration and checks | 521 | $3.09 |
-| **Total** | 21,395 | **$42.13** |
+| Third model | 3,083 | $49.06 |
+| Calibration and checks | 710 | $6.05 |
+| **Total** | 24,667 | **$94.16** |
 
 The ledger counts every paid call; the cost table counts only the requests saved in each run's traces.
 The main run's ledger total is $0.91 above its traced reader cost ($13.23).
@@ -348,6 +350,34 @@ On the questions both models answered:
 <!-- /generated:second-model -->
 
 `claude-sonnet-5-5` ran four arms at cycle 4 only, one question per family per case. It decides no hypothesis, but it shows the same shape: search far above the summary alone and above the bigger summary. On the questions both models answered, Sonnet searched more often under the neutral prompt and scored higher with search, while the two scored about the same on the summary alone. Unlike on Haiku, the nudge didn't raise Sonnet's score. Sonnet cost far more per question than Haiku. At 384 questions per arm it supports comparisons between arms, not per-family conclusions.
+
+### Third model
+
+An extra, added after the plan and recorded in [PLAN.md's Deviations](PLAN.md#deviations): the second-model run again on `claude-opus-5-5`, the strongest reader available, to see whether searching still pays off when the reader itself is that strong. It uses the same four arms, questions and effort as the Sonnet run, and decides no hypothesis.
+
+<!-- generated:third-model -->
+
+`claude-opus-5-5` at effort `high`, 48 cases.
+
+| Arm | Questions | Score | 95% interval | Usable | Stale-answer rate | Trap rate | Tokens / question | $ / question | $ / correct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `summary` | 384 | 0.428 | [0.391, 0.473] | 100.0% | 9.1% of 209 | 0.0% of 170 | 2,265 | $0.0100 | $0.0235 |
+| `summary-big` | 384 | 0.616 | [0.565, 0.666] | 100.0% | 17.2% of 209 | 0.0% of 170 | 7,177 | $0.0305 | $0.0496 |
+| `search` | 384 | 0.849 | [0.815, 0.884] | 100.0% | 13.4% of 209 | 0.0% of 170 | 9,115 | $0.0407 | $0.0491 |
+| `search-nudged` | 384 | 0.859 | [0.820, 0.897] | 100.0% | 12.9% of 209 | 0.0% of 170 | 10,518 | $0.0466 | $0.0556 |
+
+On the questions all three models answered:
+
+| Arm | Questions | Score, `claude-haiku-5-5` | Score, `claude-sonnet-5-5` | Score, `claude-opus-5-5` | Search rate, `claude-haiku-5-5` | Search rate, `claude-sonnet-5-5` | Search rate, `claude-opus-5-5` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `summary` | 384 | 0.416 | 0.425 | 0.428 |  |  |  |
+| `summary-big` | 384 | 0.561 | 0.617 | 0.616 |  |  |  |
+| `search` | 384 | 0.721 | 0.812 | 0.849 | 60.4% | 71.4% | 85.2% |
+| `search-nudged` | 384 | 0.767 | 0.797 | 0.859 | 100.0% | 94.5% | 100.0% |
+
+<!-- /generated:third-model -->
+
+Search ahead of both summaries held on the strongest reader, and further than on the others. On the questions all three models answered, `search` scored 0.849 on Opus against 0.812 on Sonnet and 0.721 on Haiku, and Opus searched on 85% of questions under the neutral prompt, against 71% and 60%. The summary arms scored about the same on all three models, so the gain is in what the reader does with the search. The nudge added 0.010 over `search` on Opus, inside their overlapping intervals. Opus did not make search cheaper than the bigger summary, as it did on the other two: `search` used more tokens per question than `summary-big` (9,115 against 7,177) and cost about the same per correct answer ($0.0491 against $0.0496), while scoring 0.233 higher. Opus cost about twice Sonnet per question. Like the Sonnet run, it supports comparisons between arms, not per-family conclusions.
 
 ## Gallery
 

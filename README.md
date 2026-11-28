@@ -141,18 +141,19 @@ uv run python -m backread_exp run --model claude-haiku-5-5 --arms summary search
 
 `make estimate` prices only what isn't in `results/runs/` yet, which in a clone is almost nothing, so the estimate above points at an empty folder. `data/cache/` is ignored by git.
 
-`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl`, and a project-wide cap of $100 counts that ledger, including the $42 already in it. `make report REPORT_RUNS=data/cache/fresh-runs REPORT_OUT=data/cache/fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
+`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl`, and a project-wide cap of $100 counts that ledger, including the $94 already in it. `make report REPORT_RUNS=data/cache/fresh-runs REPORT_OUT=data/cache/fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
 
 ### What it cost
 
-$42.13 for the whole project, from the spend ledger:
+$94.16 for the whole project, from the spend ledger:
 
 | Part | Dollars |
 | --- | --- |
 | Summaries (480 compactor calls) | $2.94 |
 | `claude-haiku-5-5` grid: main run with pilot, plus a second `summary` run | $14.69 |
 | `claude-sonnet-5-5` second-model run | $21.41 |
-| Calibration and checks | $3.09 |
+| `claude-opus-5-5` third-model run | $49.06 |
+| Calibration and checks | $6.05 |
 
 Per 1,000 correct answers on the main run, at Anthropic's published prices:
 
@@ -165,7 +166,7 @@ Per 1,000 correct answers on the main run, at Anthropic's published prices:
 ### Limits of the test
 
 - **Synthetic conversations and direct questions.** A real agent in the middle of a task has to notice on its own that it needs something the summary lost, which is harder than being asked.
-- **One compactor, one reader model for the verdicts.** Every summary comes from CompactBench's `sectioned-summary` on `claude-haiku-5-5`, and nearly all were cut to fit their budget. A second model, `claude-sonnet-5-5`, ran a smaller grid with the same shape of result but decides nothing.
+- **One compactor, one reader model for the verdicts.** Every summary comes from CompactBench's `sectioned-summary` on `claude-haiku-5-5`, and nearly all were cut to fit their budget. A second model, `claude-sonnet-5-5`, ran a smaller grid with the same shape of result but decides nothing, and `claude-opus-5-5` repeated it as an extra after the plan: search scored higher there too.
 - **One kind of search.** Keyword search with tight caps; other search or longer excerpts could change the stale-answer results either way.
 - **Not on CompactBench's leaderboard scale.** The reader asks one question per request with its own prompt, so scores aren't comparable to the leaderboard's.
 
