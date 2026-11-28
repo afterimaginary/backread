@@ -17,6 +17,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Recently Done
 
+- Third-model run on `claude-opus-5-5` at effort `high`, an extra added after the plan: the Sonnet run's four arms on all 48 cases, 1,536 questions, every answer usable, $49.06 against a $48.26 estimate; the report shows it beside the other two models and it decides no hypothesis ([third-model run](docs/third-model-run.md)) (#117)
 - [README](README.md) leads with the plugin: what it does and why, install, the headline result and chart as the test behind it, a real session, then the experiment's detail; the repository and package descriptions lead with the plugin too (#115)
 - Pre-publication check: a [NOTICE](NOTICE) and the Apache 2.0 text in `LICENSES/` for the CompactBench text in the summaries and traces, a contact line in the README, and the `plan-frozen` tag ruleset kept in `.github/rulesets/` (GitHub refuses rulesets on a private free repository) (#35)
 - The source distribution holds only the tool's source, the tests and the readme and licence files, about 160 KB instead of 33 MB with `results/` and `data/`; a test builds it and checks its files and size (#113)
