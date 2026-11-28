@@ -42,7 +42,7 @@ def test_a_moved_score_is_caught(
     moved = copy.deepcopy(summary)
     moved["main"]["arms"]["search"]["score"]["point"] = 0.79
     found = readme.problems(text, moved, ledger, PICKS)
-    assert any("plus search scored 0.79" in p for p in found)
+    assert any("plus search, it scored 0.79" in p for p in found)
     assert any("search 0.79, search-nudged" in p for p in found)
 
 

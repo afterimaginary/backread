@@ -67,12 +67,14 @@ def expected(
     memories = parts[labels["memories-"]]
     total = sum(e.usd for e in ledger)
     fragments = [
-        f"a 1,024-token summary plus search scored {score('search')}, against {score('summary')}"
-        f" for the summary alone and {score('summary-big')} for a summary four times the size.",
-        f"That is on `{model}`, with a capped keyword search",
+        f"With a 1,024-token summary plus search, it scored {score('search')},"
+        f" against {score('summary')} for the summary alone and {score('summary-big')}"
+        " for a summary four times the size.",
+        f"On `{model}`, the capped keyword search used",
         f"Score against mean tokens per question for each arm on {model}, with 95% intervals: "
         + ", ".join(f"{arm} {score(arm)}" for arm in CHART_ORDER),
         f"{len(main['cases'])} long synthetic working conversations",
+        f"On {len(main['cases'])} long conversations, each compacted five times",
         f"The main run asked {' or '.join(f'{n:,}' for n in per_arm)} questions in each arm.",
         f"{_word(len(h))} hypotheses were fixed in [PLAN.md](PLAN.md) before any paid run."
         f" {_word(passed)} passed.",
