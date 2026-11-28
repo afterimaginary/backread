@@ -1,0 +1,55 @@
+{
+  "model": "claude-opus-5-5",
+  "counter": "token-counting endpoint",
+  "assumptions": "a sample (claude-opus-5-5, high, 24 questions per arm)",
+  "questions": 64,
+  "total_usd": 1.987272,
+  "total": {
+    "requests": 126.0,
+    "input": 439144.6666666666,
+    "cache_write": 0.0,
+    "cache_read": 0.0,
+    "output": 11534.666666666666,
+    "usd": 1.987272
+  },
+  "by_arm": {
+    "summary": {
+      "questions": 16,
+      "requests": 16.0,
+      "input": 35264.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 1136.0,
+      "usd": 0.163776
+    },
+    "summary-big": {
+      "questions": 16,
+      "requests": 16.0,
+      "input": 114792.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 1664.0,
+      "usd": 0.492448
+    },
+    "search": {
+      "questions": 16,
+      "requests": 43.333333333333336,
+      "input": 131256.66666666666,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 4073.3333333333335,
+      "usd": 0.6064933333333333
+    },
+    "search-nudged": {
+      "questions": 16,
+      "requests": 50.666666666666664,
+      "input": 157832.0,
+      "cache_write": 0.0,
+      "cache_read": 0.0,
+      "output": 4661.333333333333,
+      "usd": 0.7245546666666667
+    }
+  },
+  "long_prompts": [],
+  "assumed_memories": 0
+}
