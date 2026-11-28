@@ -1,7 +1,7 @@
 [project]
 name = "backread"
 version = "0.0.0"
-description = "Search the conversation a context summary replaced: an experiment on CompactBench, and a small Claude Code tool"
+description = "A Claude Code plugin that lets the agent search its conversation from before the last compaction, tested on CompactBench"
 readme = "README.md"
 license = "MIT"
 # The MIT licence, the NOTICE and the Apache 2.0 text it points at for CompactBench's text.
