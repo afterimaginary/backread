@@ -17,6 +17,7 @@ from backread_exp import charts
 
 STEMS = [
     "main",
+    "three-models",
     "recovery-by-state",
     "stale-and-trap",
     "cycles",
@@ -29,7 +30,7 @@ STEMS = [
 @pytest.fixture(scope="module")
 def summary() -> dict[str, Any]:
     # Round-trip through JSON, as the command reads it.
-    return json.loads(json.dumps(chart_summary()))
+    return json.loads(json.dumps(chart_summary(third=True)))
 
 
 @pytest.fixture(scope="module")
@@ -92,9 +93,16 @@ def test_optional_sections_are_skipped_and_old_copies_removed(
     summary: dict[str, Any], tmp_path: Path
 ) -> None:
     charts.render(summary, tmp_path)
-    trimmed = {**summary, "flip": None, "second_model": None, "shared_questions": None}
+    trimmed = {
+        **summary,
+        "flip": None,
+        "second_model": None,
+        "shared_questions": None,
+        "third_model": None,
+        "shared_all": None,
+    }
     names = {path.name for path in charts.render(trimmed, tmp_path)}
-    assert not any(name.startswith(("flip-", "second-model-")) for name in names)
+    assert not any(name.startswith(("flip-", "second-model-", "three-models-")) for name in names)
     assert "main-light.svg" in names
     on_disk = {path.name for path in tmp_path.iterdir()}
     assert on_disk == names

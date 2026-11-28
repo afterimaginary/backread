@@ -58,6 +58,9 @@ class Theme:
     grid: str
     axis: str
     arms: dict[str, str]
+    models: tuple[str, str, str]
+    """The main, second and third model's bars: three steps of one green, darkest on light and
+    lightest on dark for the third, the strongest."""
 
 
 LIGHT = Theme(
@@ -76,6 +79,7 @@ LIGHT = Theme(
         "search-nudged": "#0d366b",
         "ceiling": "#59636e",
     },
+    models=("#2a9d7f", "#1b7a62", "#0c4a3a"),
 )
 
 DARK = Theme(
@@ -94,6 +98,7 @@ DARK = Theme(
         "search-nudged": "#b7d3f6",
         "ceiling": "#b1bac4",
     },
+    models=("#2f9e7f", "#5cc4a4", "#a8e6d2"),
 )
 
 THEMES = (LIGHT, DARK)
@@ -832,10 +837,80 @@ def flip_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
     return fig
 
 
+ARM_WORDS = {
+    "summary": "Summary",
+    "summary-big": "4x summary",
+    "search": "Summary + search",
+    "search-nudged": "Search + nudge",
+}
+"""Plain names for the arms on the `three-models` axis, which the README shows before it explains
+the arms. The alt text keeps the arm names."""
+
+
+def three_models_chart(summary: dict[str, Any], theme: Theme) -> Figure | None:
+    """Score per arm for each of the three models, on the questions all three answered."""
+    shared = summary.get("shared_all")
+    third = summary.get("third_model")
+    second = summary.get("second_model")
+    if not shared or not third or not second:
+        return None
+    runs = (
+        ("main", summary["main"]["model"]),
+        ("second_model", second["model"]),
+        ("third_model", third["model"]),
+    )
+    shown = [arm for arm in ARMS if arm in shared]
+    counts = {shared[arm]["questions"] for arm in shown}
+    same = f"The same {counts.pop():,}" if len(counts) == 1 else "The same"
+    fig = _figure(
+        theme,
+        "Search helps every model; a stronger model alone doesn't",
+        f"{same} questions per arm, asked after the fifth compaction",
+    )
+    _legend_marks(
+        fig,
+        theme,
+        [
+            (model_name(model), {"marker": "s", "markersize": 8, "color": color})
+            for (_, model), color in zip(runs, theme.models, strict=True)
+        ],
+    )
+    ax = _plot_area(fig, left=PLOT["left"], right=0.95, top=0.78)
+    _style(ax, theme)
+    width = 0.26
+    for i, arm in enumerate(shown):
+        for j, ((key, _), color) in enumerate(zip(runs, theme.models, strict=True)):
+            value = shared[arm][key]["score"]
+            if value is None:
+                continue
+            x = i + (j - 1) * (width + 0.03)
+            ax.bar(x, value, width=width, color=color, zorder=3)
+            ax.annotate(
+                score_text(value),
+                (x, value),
+                xytext=(0, 3),
+                textcoords="offset points",
+                ha="center",
+                va="bottom",
+                fontsize=TICK_SIZE,
+                color=theme.ink,
+                zorder=6,
+            )
+    ax.set_xticks(range(len(shown)), [ARM_WORDS.get(arm, arm) for arm in shown])
+    ax.set_xlim(-0.55, len(shown) - 0.45)
+    ax.set_ylim(0, 1.0)
+    ax.yaxis.set_major_locator(FixedLocator([0, 0.25, 0.5, 0.75, 1.0]))
+    ax.yaxis.set_major_formatter(FuncFormatter(_plain_tick))
+    ax.spines["bottom"].set_visible(False)
+    _axis_label(ax, theme, y="Score")
+    return fig
+
+
 # --- Command ---------------------------------------------------------------------------------
 
 CHARTS: dict[str, Callable[[dict[str, Any], Theme], Figure | None]] = {
     "main": main_chart,
+    "three-models": three_models_chart,
     "recovery-by-state": recovery_chart,
     "stale-and-trap": stale_trap_chart,
     "cycles": cycles_chart,

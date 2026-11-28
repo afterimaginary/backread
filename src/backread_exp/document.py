@@ -368,6 +368,7 @@ BLOCKS: dict[str, Block] = {
 
 CHART_ALT = {
     "main": "Score against tokens per question for each arm, with 95% intervals",
+    "three-models": "Score per arm for each of the three models on their shared questions",
     "recovery-by-state": "Recovery rate by summary state for the two search arms",
     "stale-and-trap": "Stale-answer rate and trap rate per arm, with 95% intervals",
     "cycles": "Each arm's score at the first and last cycle",
@@ -377,7 +378,11 @@ CHART_ALT = {
 }
 """Each chart's alt text."""
 
-CHART_NEEDS = {"second-model": "a second-model run", "flip": "a second `summary` run"}
+CHART_NEEDS = {
+    "second-model": "a second-model run",
+    "three-models": "a third-model run",
+    "flip": "a second `summary` run",
+}
 
 
 def _chart(stem: str) -> Block:

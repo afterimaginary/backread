@@ -118,8 +118,9 @@ def _flip(t: Trace) -> Trace:
     )
 
 
-def chart_summary() -> dict[str, Any]:
-    """Every section filled: main run, a second `summary` run and a second-model run."""
+def chart_summary(*, third: bool = False) -> dict[str, Any]:
+    """Every section filled: main run, a second `summary` run and a second-model run, and with
+    `third` a third-model run too."""
     main = make_run(_traces(1), CASES)
     rng = random.Random(2)
     rerun = make_run([_flip(t) if rng.random() < 0.1 else t for t in main.arms["summary"]], CASES)
@@ -135,6 +136,20 @@ def chart_summary() -> dict[str, Any]:
         ],
         CASES,
     )
-    out = summarize(main, rerun, sonnet)
+    opus = None
+    if third:
+        opus = make_run(
+            [
+                t
+                for t in _traces(
+                    4,
+                    model="claude-opus-5-5",
+                    arms=("summary", "summary-big", "search", "search-nudged"),
+                )
+                if t.cycle == 4 and t.question_key.endswith("-0")
+            ],
+            CASES,
+        )
+    out = summarize(main, rerun, sonnet, opus)
     out["main"]["model"] = "claude-haiku-5-5"
     return out
