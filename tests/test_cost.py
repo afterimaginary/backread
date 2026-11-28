@@ -153,7 +153,7 @@ def test_sonnet_has_one_tier() -> None:
 
 def test_unpriced_model_is_refused() -> None:
     with pytest.raises(UnpricedModelError):
-        cost_usd("claude-opus-5-5", Tokens(input=1))
+        cost_usd("claude-fable-5-2", Tokens(input=1))
 
 
 @pytest.mark.parametrize("model", [HAIKU, SONNET])
@@ -566,7 +566,7 @@ def test_unpriced_models_are_refused_before_the_call(frozen_repo: Path, ledger: 
     guard = SpendGuard("run", max_usd=1, ledger=ledger, repo=frozen_repo)
     with (
         pytest.raises(UnpricedModelError),
-        guard.paid_call("claude-opus-5-5", prompt_tokens=1_000, max_output_tokens=1_000),
+        guard.paid_call("claude-fable-5-2", prompt_tokens=1_000, max_output_tokens=1_000),
     ):
         pytest.fail("the call should not be allowed")
 
