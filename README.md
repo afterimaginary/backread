@@ -13,6 +13,8 @@ When a long session fills its context, Claude Code replaces the conversation wit
 
 Yes, in a controlled test run before the plugin was built, with direct questions rather than a live task. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
 
+A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85. On Opus, though, search cost about as much per correct answer as the bigger summary.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/charts/main-dark.svg">
   <img alt="Score against mean tokens per question for each arm on claude-haiku-5-5, with 95% intervals: summary 0.53, summary-big 0.72, search 0.80, search-nudged 0.83, ceiling 0.95, floor 0.00" src="results/charts/main-light.svg">
