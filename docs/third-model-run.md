@@ -6,7 +6,7 @@ Opus is priced at $4 and $20 per million input and output tokens, cache reads at
 
 ## Calibration
 
-The estimator's Opus numbers come from a paid sample: the second-model set on the pilot's 3 cases at `high`, 24 questions per arm, $2.96 against the $2.83 the estimator gave with Haiku's output ([traces](../results/calibration/reader-opus-high)). Opus wrote 71, 104, 94 and 92 output tokens per request in `summary`, `summary-big`, `search` and `search-nudged`, and each search round added 304 tokens to the next request. With those the estimate for the whole run came to **$48.26**, under the $50 the owner set as the line above which to stop and report instead of running.
+The estimator's Opus numbers come from a paid sample: the second-model set on the pilot's 3 cases at `high`, 24 questions per arm, $2.96 against the $2.83 the estimator gave with Haiku's output ([traces](../results/calibration/reader-opus-high)). Opus wrote 71, 104, 94 and 92 output tokens per request in `summary`, `summary-big`, `search` and `search-nudged`, and each search round added 304 tokens to the next request. With those the estimate for the whole run came to **$48.26**, under the $50 stop line.
 
 ## The run
 
