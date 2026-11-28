@@ -355,6 +355,15 @@ On the questions both models answered:
 
 An extra, added after the plan and recorded in [PLAN.md's Deviations](PLAN.md#deviations): the second-model run again on `claude-opus-5-5`, a stronger reader, to see whether searching still pays off when the reader itself is stronger. It uses the same four arms, questions and effort as the Sonnet run, and decides no hypothesis.
 
+<!-- generated:chart:three-models -->
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/three-models-dark.svg">
+  <img alt="Score per arm for each of the three models on their shared questions" src="results/charts/three-models-light.svg">
+</picture>
+
+<!-- /generated:chart:three-models -->
+
 <!-- generated:third-model -->
 
 `claude-opus-5-5` at effort `high`, 48 cases.

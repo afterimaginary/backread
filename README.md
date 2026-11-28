@@ -16,8 +16,8 @@ Yes, in a controlled test run before the plugin was built, with direct questions
 A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85. On Opus, though, search cost about as much per correct answer as the bigger summary.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="results/charts/main-dark.svg">
-  <img alt="Score against mean tokens per question for each arm on claude-haiku-5-5, with 95% intervals: summary 0.53, summary-big 0.72, search 0.80, search-nudged 0.83, ceiling 0.95, floor 0.00" src="results/charts/main-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/three-models-dark.svg">
+  <img alt="Score per arm for each of three models on the same 384 questions after the fifth compaction, in the order claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5: summary 0.42, 0.42, 0.43; summary-big 0.56, 0.62, 0.62; search 0.72, 0.81, 0.85; search-nudged 0.77, 0.80, 0.86" src="results/charts/three-models-light.svg">
 </picture>
 
 The test also found a blind spot: the agent nearly always searched when the summary had left something out, but much less often when the summary gave a wrong answer, and seldom fixed those. [The test behind it](#the-test-behind-it) has the method and every hypothesis, and [REPORT.md](REPORT.md) is the full write-up.
@@ -82,6 +82,11 @@ When a long agent session runs out of context, the conversation is replaced by a
 | `ceiling` | The whole conversation |
 
 A search returns at most 3 excerpts of at most 500 characters, and the reader gets at most 3 searches per question, so a search arm sees at most about 1,200 tokens of the original: less than the 3,072 extra tokens `summary-big` gets. Scoring is CompactBench's own scorer; no judge model is used. The main run asked 1,802 questions in each arm.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="results/charts/main-dark.svg">
+  <img alt="Score against mean tokens per question for each arm on claude-haiku-5-5, with 95% intervals: summary 0.53, summary-big 0.72, search 0.80, search-nudged 0.83, ceiling 0.95, floor 0.00" src="results/charts/main-light.svg">
+</picture>
 
 ### What happened
 

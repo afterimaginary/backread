@@ -45,6 +45,25 @@ def _usd(entries: Sequence[LedgerEntry]) -> str:
     return f"${sum(e.usd for e in entries):.2f}"
 
 
+def three_models_alt(summary: dict[str, Any]) -> str:
+    """The lead chart's alt text: each arm's score for the main, second and third model."""
+    shared = summary["shared_all"]
+    models = [summary["main"]["model"], summary["second_model"]["model"]]
+    models.append(summary["third_model"]["model"])
+    runs = ("main", "second_model", "third_model")
+    arms = [arm for arm in ARMS if arm in shared]
+    rows = [
+        f"{arm} " + ", ".join(fmt_num(shared[arm][run]["score"], 2) for run in runs) for arm in arms
+    ]
+    return (
+        f"Score per arm for each of three models on the same {shared[arms[0]]['questions']:,}"
+        " questions after the fifth compaction, in the order "
+        + ", ".join(models)
+        + ": "
+        + "; ".join(rows)
+    )
+
+
 def expected(
     summary: dict[str, Any], ledger: Sequence[LedgerEntry], gallery_picks: int
 ) -> list[str]:
@@ -125,6 +144,8 @@ def expected(
             f" with search, {shared_score('search', 'main')} and"
             f" {shared_score('search', 'third_model')}.",
         ]
+        if second is not None:
+            fragments.append(three_models_alt(summary))
     return fragments
 
 
