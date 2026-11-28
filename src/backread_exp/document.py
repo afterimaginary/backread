@@ -25,6 +25,8 @@ go stale. The blocks (`BLOCKS`, plus `chart:<name>` for each chart):
 - `spend`: every paid call in the project ledger, by part of the experiment, and how far the
   main run's ledger total is above its traced cost.
 - `second-model`: the second-model run, and both models on their shared questions.
+- `third-model`: the third-model run, an extra added after the plan, and all three models on
+  their shared questions.
 - `gallery`: the trace gallery, from `results/gallery-picks.json`.
 - `chart:<name>`: one chart from `results/charts/` (see `backread_exp.charts`), light or dark to
   match the reader's theme.
@@ -103,6 +105,15 @@ def _runs(sources: Sources) -> list[str]:
         lines.append(
             f"- **Second model:** {analyze.run_line(second)[:-1]}; arms "
             + ", ".join(f"`{arm}`" for arm in second["arms"])
+            + f"; {' or '.join(f'{n:,}' for n in per_arm)} questions per arm."
+        )
+    third = summary.get("third_model")
+    if third is not None:
+        per_arm = sorted({a["questions"] for a in third["arms"].values()})
+        lines.append(
+            f"- **Third model (an extra, added after the plan):** {analyze.run_line(third)[:-1]};"
+            " arms "
+            + ", ".join(f"`{arm}`" for arm in third["arms"])
             + f"; {' or '.join(f'{n:,}' for n in per_arm)} questions per arm."
         )
     return lines
@@ -206,6 +217,7 @@ SPEND_PARTS = (
     ("main-", MAIN_SPEND),
     ("summary-rerun-", "Second `summary` run"),
     ("second-model-", "Second model"),
+    ("third-model-", "Third model"),
 )
 """Ledger run id prefixes, in report order. Anything else is calibration or a check."""
 
@@ -290,6 +302,41 @@ def _second_model(sources: Sources) -> list[str]:
     return lines
 
 
+def _third_model(sources: Sources) -> list[str]:
+    summary = sources.summary
+    third = summary.get("third_model")
+    if third is None:
+        return ["No third-model run yet."]
+    lines = [analyze.run_line(third), "", *analyze.arms_table(third)]
+    shared: dict[str, Any] = summary.get("shared_all") or {}
+    models = [summary["main"]["model"], summary["second_model"]["model"], third["model"]]
+    lines += ["", "On the questions all three models answered:", ""]
+    lines += analyze.md_table(
+        [
+            "Arm",
+            "Questions",
+            *[f"Score, `{m}`" for m in models],
+            *[f"Search rate, `{m}`" for m in models],
+        ],
+        [
+            [
+                f"`{arm}`",
+                f"{s['questions']:,}",
+                *[analyze.fmt_num(s[side]["score"]) for side in SIDES],
+                *[
+                    analyze.fmt_pct(s[side]["search_rate"]) if arm in SEARCH_ARMS else ""
+                    for side in SIDES
+                ],
+            ]
+            for arm, s in shared.items()
+        ],
+    )
+    return lines
+
+
+SIDES = ("main", "second_model", "third_model")
+
+
 def _gallery(sources: Sources) -> list[str]:
     if sources.gallery is None:
         return ["No traces picked yet (`results/gallery-picks.json`)."]
@@ -314,6 +361,7 @@ BLOCKS: dict[str, Block] = {
     "cost": _cost,
     "spend": _spend,
     "second-model": _second_model,
+    "third-model": _third_model,
     "gallery": _gallery,
 }
 """Every block by name, besides `chart:<name>`."""

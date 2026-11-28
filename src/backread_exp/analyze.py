@@ -531,6 +531,28 @@ def _shared(main: Run, second: Run) -> dict[str, Any]:
     return out
 
 
+def _shared_all(main: Run, second: Run, third: Run) -> dict[str, Any]:
+    """The three models' results on the questions all three answered, per arm. The third model's
+    arms are the second model's, so the arms come from the third."""
+    out: dict[str, Any] = {}
+    for arm, third_traces in third.arms.items():
+        runs = (main.arms.get(arm, ()), second.arms.get(arm, ()), third_traces)
+        key_sets = [{question_key(t) for t in traces} for traces in runs]
+        keys = key_sets[0] & key_sets[1] & key_sets[2]
+        searching = arm in SEARCH_ARMS
+        sides = [
+            _shared_side([t for t in traces if question_key(t) in keys], searching)
+            for traces in runs
+        ]
+        out[arm] = {
+            "questions": len(keys),
+            "main": sides[0],
+            "second_model": sides[1],
+            "third_model": sides[2],
+        }
+    return out
+
+
 # --- Hypotheses ------------------------------------------------------------------------------
 
 
@@ -668,9 +690,13 @@ def _hypotheses(main: Run, summary: dict[str, Any], states: SummaryStates) -> li
 
 
 def summarize(
-    main: Run, summary_rerun: Run | None = None, second_model: Run | None = None
+    main: Run,
+    summary_rerun: Run | None = None,
+    second_model: Run | None = None,
+    third_model: Run | None = None,
 ) -> dict[str, Any]:
-    """Everything the report states, from the main run and, if given, the other two runs.
+    """Everything the report states, from the main run and, if given, the other runs. The third
+    model is an extra added after the plan; it is compared with the others and decides nothing.
 
     Summary states always come from the main run's `summary` arm. Hypotheses are judged on the
     main run only.
@@ -688,6 +714,10 @@ def summarize(
         "hypotheses": _hypotheses(main, main_summary, states),
         "second_model": _run_summary(second_model, states) if second_model else None,
         "shared_questions": _shared(main, second_model) if second_model else None,
+        "third_model": _run_summary(third_model, states) if third_model else None,
+        "shared_all": (
+            _shared_all(main, second_model, third_model) if second_model and third_model else None
+        ),
     }
 
 
@@ -898,6 +928,8 @@ def tables(summary: dict[str, Any]) -> str:
     lines += _run_tables("Main run", summary["main"], flip)
     if summary["second_model"] is not None:
         lines += _run_tables("Second model", summary["second_model"], flip)
+    if summary.get("third_model") is not None:
+        lines += _run_tables("Third model", summary["third_model"], flip)
     return "\n".join(lines)
 
 
@@ -924,6 +956,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--main", nargs="+", type=Path, required=True, help="main run directories")
     parser.add_argument("--summary-rerun", nargs="+", type=Path, help="second `summary` run")
     parser.add_argument("--second-model", nargs="+", type=Path, help="second-model run")
+    parser.add_argument("--third-model", nargs="+", type=Path, help="third-model run")
     parser.add_argument("--out", type=Path, default=Path("results"))
     args = parser.parse_args(argv)
     order = manifest_case_order()
@@ -932,6 +965,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             load_run(args.main, order),
             load_run(args.summary_rerun, order) if args.summary_rerun else None,
             load_run(args.second_model, order) if args.second_model else None,
+            load_run(args.third_model, order) if args.third_model else None,
         ),
         args.out,
     )

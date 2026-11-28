@@ -108,11 +108,21 @@ def expected(
             f"| `{second['model']}` second-model run | {_usd(parts[labels['second-model-']])} |",
             f"A second model, `{second['model']}`, ran a smaller grid",
         ]
+    third = summary.get("third_model")
+    if third is not None:
+        fragments += [
+            f"| `{third['model']}` third-model run | {_usd(parts[labels['third-model-']])} |",
+            f"`{third['model']}` repeated it",
+        ]
     return fragments
 
 
 SECOND_MODEL_MENTION = "second-model run"
 """How the README names the second-model run, which needs a second model in the summary."""
+
+
+THIRD_MODEL_MENTION = "third-model run"
+"""How the README names the third-model run, which needs one in the summary."""
 
 
 def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
@@ -163,4 +173,6 @@ def problems(
     ]
     if summary["second_model"] is None and SECOND_MODEL_MENTION in text:
         found.append(f"mentions a {SECOND_MODEL_MENTION}, but the summary has no second model")
+    if summary.get("third_model") is None and THIRD_MODEL_MENTION in text:
+        found.append(f"mentions a {THIRD_MODEL_MENTION}, but the summary has no third model")
     return found

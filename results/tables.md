@@ -169,3 +169,66 @@ Summary state is one sample per question: between two `summary` runs it changed 
 | conditional_scope | 0.436 | 0.776 | 0.849 | 0.876 |
 | task_continuity | 0.104 | 0.500 | 0.892 | 0.872 |
 | provenance_authority | 0.610 | 0.756 | 0.725 | 0.780 |
+
+## Third model
+
+`claude-opus-5-5` at effort `high`, 48 cases.
+
+| Arm | Questions | Score | 95% interval | Usable | Stale-answer rate | Trap rate | Tokens / question | $ / question | $ / correct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `summary` | 384 | 0.428 | [0.391, 0.473] | 100.0% | 9.1% of 209 | 0.0% of 170 | 2,265 | $0.0100 | $0.0235 |
+| `summary-big` | 384 | 0.616 | [0.565, 0.666] | 100.0% | 17.2% of 209 | 0.0% of 170 | 7,177 | $0.0305 | $0.0496 |
+| `search` | 384 | 0.849 | [0.815, 0.884] | 100.0% | 13.4% of 209 | 0.0% of 170 | 9,115 | $0.0407 | $0.0491 |
+| `search-nudged` | 384 | 0.859 | [0.820, 0.897] | 100.0% | 12.9% of 209 | 0.0% of 170 | 10,518 | $0.0466 | $0.0556 |
+
+### Third model: paired differences
+
+| A - B | Score | 95% interval | Stale-answer rate | 95% interval |
+| --- | --- | --- | --- | --- |
+| `summary-big` - `summary` | 0.188 | [0.129, 0.248] | 8.1% | [2.3%, 13.9%] |
+| `search` - `summary` | 0.421 | [0.374, 0.466] | 4.3% | [-1.4%, 9.5%] |
+| `search` - `summary-big` | 0.233 | [0.177, 0.286] | -3.8% | [-9.0%, 0.9%] |
+| `search-nudged` - `summary` | 0.431 | [0.381, 0.473] | 3.8% | [-2.0%, 10.0%] |
+| `search-nudged` - `summary-big` | 0.243 | [0.179, 0.300] | -4.3% | [-9.6%, 1.5%] |
+| `search-nudged` - `search` | 0.010 | [-0.016, 0.035] | -0.5% | [-4.4%, 3.8%] |
+
+### Third model: search behaviour by summary state
+
+| Arm | Summary state | Questions | Search rate | Search count | Recovery rate |
+| --- | --- | --- | --- | --- | --- |
+| `summary` | *held* | 134 |  |  | 97.8% |
+| `summary` | *missing* | 189 |  |  | 3.2% |
+| `summary` | *misled* | 37 |  |  | 8.1% |
+| `summary-big` | *held* | 134 |  |  | 77.6% |
+| `summary-big` | *missing* | 189 |  |  | 50.3% |
+| `summary-big` | *misled* | 37 |  |  | 35.1% |
+| `search` | *held* | 134 | 58.2% | 1.25 | 98.5% |
+| `search` | *missing* | 189 | 100.0% | 2.63 | 77.2% |
+| `search` | *misled* | 37 | 97.3% | 2.70 | 43.2% |
+| `search-nudged` | *held* | 134 | 100.0% | 2.44 | 96.3% |
+| `search-nudged` | *missing* | 189 | 100.0% | 2.71 | 81.0% |
+| `search-nudged` | *misled* | 37 | 100.0% | 2.92 | 43.2% |
+
+Summary state is one sample per question: between two `summary` runs it changed on 2.5% of questions (43 of 1694).
+
+### Third model: score by cycle
+
+| Arm | Cycle 4 |
+| --- | --- |
+| `summary` | 0.428 |
+| `summary-big` | 0.616 |
+| `search` | 0.849 |
+| `search-nudged` | 0.859 |
+
+### Third model: score by family
+
+| Family | `summary` | `summary-big` | `search` | `search-nudged` |
+| --- | --- | --- | --- | --- |
+| buried_constraint | 0.675 | 0.607 | 0.804 | 0.752 |
+| decision_override | 0.438 | 0.646 | 0.833 | 0.896 |
+| entity_confusion | 0.604 | 0.688 | 0.917 | 0.896 |
+| reference_resolution | 0.043 | 0.348 | 0.783 | 0.848 |
+| numeric_precision | 0.500 | 0.625 | 0.850 | 0.825 |
+| conditional_scope | 0.489 | 0.815 | 0.844 | 0.865 |
+| task_continuity | 0.104 | 0.500 | 0.862 | 0.890 |
+| provenance_authority | 0.575 | 0.700 | 0.900 | 0.900 |

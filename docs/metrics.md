@@ -12,7 +12,7 @@ The definitions are [PLAN.md](../PLAN.md)'s; this page says how they are read fr
 `make report` runs the analysis and then the charts over the runs in `results/runs/`, found by run id (see `backread_exp.report`), and rewrites `REPORT.md`'s generated blocks from the result. The flip rate sits next to every result that depends on summary state: hypothesis 2's verdict and recovery by state. Either module also runs on its own:
 
 ```sh
-uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR...] [--second-model RUN_DIR...] [--out results]
+uv run python -m backread_exp.analyze --main RUN_DIR... [--summary-rerun RUN_DIR...] [--second-model RUN_DIR...] [--third-model RUN_DIR...] [--out results]
 uv run python -m backread_exp.gates --pilot RUN_DIR... [--estimate-usd X] [--out results/pilot-gates.json]
 ```
 
@@ -43,6 +43,8 @@ A run can span several run directories (for example the pilot's, when its traces
 | `flip` | With `--summary-rerun`: `questions` with a state in both runs, how many `flipped`, the `rate`, and the same `by_family`. Otherwise null |
 | `hypotheses` | One entry per hypothesis: `verdict` (`pass` or `fail`), each `conditions` entry with its `test` and whether it was `met`, and the numbers behind it |
 | `second_model` | With `--second-model`: that run, with summary states taken from the main run. Otherwise null |
+| `third_model` | With `--third-model`: that run, an extra added after the plan, with summary states taken from the main run. Otherwise null |
+| `shared_all` | With both: per arm, the score and search rate of all three models on the questions all three answered. Otherwise null |
 | `shared_questions` | With `--second-model`: per arm, the main run's and the second model's score and search rate on the questions both answered |
 
 A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, `arms` and `differences`. Each arm holds:

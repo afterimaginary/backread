@@ -16,6 +16,7 @@ start) is skipped:
   pilot plus the rest, say) are read as one run. Required.
 - `summary-rerun-*`: the second `summary` run, for the flip rate. Optional.
 - `second-model-*`: the second-model run. Optional.
+- `third-model-*`: the third-model run, an extra added after the plan. Optional.
 
 `main-<model>` and `second-model-<model>` are the ids `run` gives by default; the second `summary`
 run needs `--run-id summary-rerun-<model>`. Nothing here touches the network.
@@ -55,6 +56,7 @@ def report(
         load(runs.main),
         load(runs.summary_rerun) if runs.summary_rerun else None,
         load(runs.second_model) if runs.second_model else None,
+        load(runs.third_model) if runs.third_model else None,
     )
     written = analyze.write(summary, out_dir) + charts.render(summary, out_dir / "charts")
     picks = out_dir / gallery.PICKS
@@ -86,9 +88,9 @@ def add_parser(commands: "argparse._SubParsersAction[argparse.ArgumentParser]") 
     parser = commands.add_parser(
         "report",
         help="regenerate the tables, charts and gallery from saved runs",
-        description="Analyse the main-*, summary-rerun-* and second-model-* runs in --runs and "
-        "write summary.json, tables.md and charts/ under --out, and gallery.md if --out holds "
-        "gallery-picks.json; then rewrite REPORT.md's generated blocks.",
+        description="Analyse the main-*, summary-rerun-*, second-model-* and third-model-* runs "
+        "in --runs and write summary.json, tables.md and charts/ under --out, and gallery.md if "
+        "--out holds gallery-picks.json; then rewrite REPORT.md's generated blocks.",
     )
     parser.add_argument(
         "--runs", type=Path, default=RUNS_DIR, help="the run directories' parent (results/runs)"
