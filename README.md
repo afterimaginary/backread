@@ -11,7 +11,7 @@ When a long session fills its context, Claude Code replaces the conversation wit
 
 ## Does it help?
 
-Yes, in a controlled test run before the plugin was built, with direct questions rather than a live task. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
+In a controlled test, yes. It ran before the plugin was built, with direct questions rather than a live task. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
 
 A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85. On Opus, though, search cost about as much per correct answer as the bigger summary.
 
@@ -24,7 +24,7 @@ The test also found a blind spot: the agent nearly always searched when the summ
 
 ## What it looks like
 
-In this [real session](docs/trial-session.md), the user asked Claude Code to drop some details when compacting, then asked for them afterwards (trimmed):
+In this [real session](docs/trial-session.md), the user asked Claude Code to drop some details when compacting, then asked for them afterwards (trimmed). The port and the name were made up for the trial, and its transcript isn't in the repository:
 
 ```text
 ❯ Before I set up the deploy script: which port does staging listen on, and who owns the deploy key?
@@ -38,6 +38,12 @@ In this [real session](docs/trial-session.md), the user asked Claude Code to dro
 ⏺ Staging listens on port 8437, and the deploy key belongs to Ines Okafor. I didn't have either in my
   summary, because you asked me to drop those notes when compacting. I found them by searching the
   earlier part of the session.
+```
+
+To try the command on the scrubbed session bundled with the tests, run this from a clone after `uv sync`:
+
+```bash
+uv run backread search brake pads --transcript tests/fixtures/claude-code/2.1.327/projects/-work-scratch/00000000-0000-4000-8000-000000000001.jsonl
 ```
 
 The plugin has three parts:
