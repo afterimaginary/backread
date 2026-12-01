@@ -1,6 +1,6 @@
 # backread
 
-An experiment and a small tool: when a long agent session is compacted into a summary, can the agent recover what the summary dropped by searching the original conversation, does it know when to look, and is that cheaper than a bigger summary? What's being built: [docs/brief.md](docs/brief.md). Progress: [STATE.md](STATE.md).
+An experiment and a small tool: when a long agent session is compacted into a summary, can the agent recover what the summary dropped by searching the original conversation, does it know when to look, and is that cheaper than a bigger summary? What's being built: [docs/brief.md](docs/brief.md). Progress: [docs/STATE.md](docs/STATE.md).
 
 ## Verification
 
