@@ -5,7 +5,8 @@ When a long agent session is compacted, the conversation is replaced by a summar
 **The short answer, on `claude-haiku-5-5`:**
 
 - **Searching recovers a lot.** A 1,024-token summary plus search scored well above the summary alone and above a summary four times the size, closing about two-thirds of the gap to the full conversation ([results](#results)).
-- **It was cheaper than the bigger summary**, in tokens per question and in dollars per correct answer ([cost](#cost)). The two were level after the first compaction, and search was well ahead by the fifth ([by cycle](#by-cycle-and-by-family)).
+- **Its lead over the bigger summary comes from repeated compaction.** After the first compaction the two were level; after the fifth, search was well ahead, and it was ahead there on all three models tried ([by cycle](#by-cycle-and-by-family)). The bigger summary was handicapped: Haiku wrote past its 4,096-token budget, so most of those summaries were cut off at the limit ([limitations](#limitations)).
+- **On Haiku it was also cheaper than the bigger summary**, in tokens per question and in dollars per correct answer ([cost](#cost)). That didn't carry over: on Sonnet it cost slightly more per question, and on Opus about the same per correct answer ([third model](#third-model)).
 - **The reader knows when something is missing, not when something is wrong.** It searched on nearly every question the summary had left out, and on well under half of those it had got wrong. When it did search a wrong one, it mostly stayed wrong ([summary state](#summary-state)).
 - **Telling it the summary may be stale didn't reduce stale answers.** The nudged arm searched on every question, scored a little higher, and cost about two-thirds more tokens per question ([hypotheses](#hypotheses)).
 
@@ -192,6 +193,27 @@ The 4,096-token memory is a separate summary, not the 1,024-token one with more 
 
 Every arm between `floor` and `ceiling` gave more stale answers than `summary` did ([results table](#results)). That isn't because the small summary is better at tracking changes: on many questions that have a superseded answer, it said "not stated", and an abstention can't be stale. Search turned most of those abstentions into right answers and some into the old value; the bigger summary fixed fewer. In many of the search arms' stale answers, one of the searches had returned the superseded value (the `decoy` pattern in the [gallery](#gallery)). Only `ceiling`, which sees every change in order, keeps stale answers low. Traps were rare in every arm.
 
+#### Answers that commit to a value
+
+Because an abstention can never be stale, the stale-answer rate rewards an arm for saying "not stated". This view, an analysis added after the plan that decides nothing ([PLAN.md, Deviations](PLAN.md#deviations)), counts only usable answers that commit to a value: how many of those were wrong (not fully correct), and how many of those on questions with a superseded answer were stale.
+
+<!-- generated:answered -->
+
+| Arm | Answered | Wrong among answered | 95% interval | Stale among answered | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| `floor` | 0 | n/a (0) | n/a | n/a (0 of 0) | n/a |
+| `summary` | 989 | 12.8% (127) | [10.7%, 14.9%] | 10.6% (36 of 340) | [7.0%, 13.8%] |
+| `summary-big` | 1,348 | 10.8% (146) | [9.1%, 12.6%] | 16.9% (77 of 455) | [12.9%, 21.6%] |
+| `search` | 1,493 | 12.2% (182) | [10.3%, 14.1%] | 13.1% (72 of 549) | [10.4%, 15.7%] |
+| `search-nudged` | 1,550 | 12.3% (191) | [10.6%, 14.2%] | 13.6% (79 of 583) | [11.0%, 16.0%] |
+| `ceiling` | 1,634 | 1.7% (27) | [1.0%, 2.3%] | 2.9% (18 of 630) | [1.7%, 4.2%] |
+
+`search-nudged` - `search`, paired by case, in percentage points: wrong among answered +0.1 [-1.1, +1.4], stale among answered +0.4 [-1.5, +2.5].
+
+<!-- /generated:answered -->
+
+It doesn't change hypothesis 3's verdict: among committed answers the nudged arm is no less stale than `search`, and both search arms are wrong about as often as the summary arms. What search changes is how often the reader commits to an answer at all.
+
 ### By cycle and by family
 
 <!-- generated:chart:cycles -->
@@ -217,6 +239,21 @@ Every arm between `floor` and `ceiling` gave more stale answers than `summary` d
 <!-- /generated:cycles -->
 
 At cycle 0, after one compaction, the bigger summary and search score about the same. By cycle 4 every summary arm has lost a lot, `summary-big` most of all, and search has lost much less: each later memory is compacted from the one before, so losses build up, while the search index always holds the original turns. `ceiling` doesn't drop.
+
+Paired by case, with an interval for each cycle on its own (an analysis added after the plan, so it decides nothing; [PLAN.md, Deviations](PLAN.md#deviations)):
+
+<!-- generated:cycle-differences -->
+
+| Model | Cycle | Questions per arm | `search` - `summary-big` | 95% interval | `search` - `summary` | 95% interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| `claude-haiku-5-5` | 0 | 887 | -0.002 | [-0.027, +0.025] | +0.238 | [+0.207, +0.269] |
+| `claude-haiku-5-5` | 4 | 915 | +0.155 | [+0.114, +0.200] | +0.317 | [+0.287, +0.349] |
+| `claude-sonnet-5-5` | 4 | 384 | +0.195 | [+0.134, +0.253] | +0.387 | [+0.341, +0.428] |
+| `claude-opus-5-5` | 4 | 384 | +0.233 | [+0.177, +0.286] | +0.421 | [+0.374, +0.466] |
+
+<!-- /generated:cycle-differences -->
+
+On Haiku, `search` and `summary-big` are level at cycle 0, with an interval either side of zero, and `search` is ahead at cycle 4 with an interval well clear of it. The other two models ran cycle 4 only, and `search` is ahead of `summary-big` there too, by more than on Haiku. So the case for search over a bigger summary is a case about long sessions that have been compacted several times; after a single compaction, a summary four times the size did as well.
 
 <!-- generated:chart:families -->
 
@@ -671,12 +708,13 @@ Claude Code's own summary already includes, near its end, a line pointing at the
 
 - **Synthetic conversations, and questions rather than a task.** The conversations are generated, and the reader is asked one direct question at a time. A real agent in the middle of a task has to notice on its own that it needs something the summary lost, which is harder than being asked.
 - **Not comparable to CompactBench's leaderboard.** The reader asks one question per request with its own system prompt and abstention forms, so its scores are not on the leaderboard's scale.
-- **One compactor, and trimmed memories.** Every memory comes from one method and model. Haiku wrote past the budget, so every 1,024-token memory and most 4,096-token ones were cut to fit and end mid-sentence ([compaction notes](docs/compaction-notes.md)). The cut drops the summary's tail. `summary`, `search` and `search-nudged` share the same memory, so their comparison is fair, but trimming may make both summary arms, and so the case for search, look different than an untrimmed summary would.
+- **One compactor, and trimmed memories.** Every memory comes from one method and model. Haiku wrote past the budget, so every 1,024-token memory and 189 of the 240 4,096-token ones were cut to fit and end mid-sentence ([compaction notes](docs/compaction-notes.md)). The cut drops the summary's tail. `summary`, `search` and `search-nudged` share the same memory, so their comparison is fair, but trimming may make both summary arms, and so the case for search, look different than an untrimmed summary would.
 - **Summary state is one sample per question.** The flip rate is low, but the *misled* group is small and its rates are the least precise ([summary state](#summary-state)).
 - **One kind of search.** Keyword search with tight caps. A different search, or more and longer excerpts, could change the stale-answer and misled results in either direction.
 - **The Claude Code transcript route isn't measured.** Claude Code's summary already points at the raw transcript, and no arm gives the reader that file. A control run would show how often an agent reads it unprompted and what that costs next to `backread`.
 - **The hypotheses rest on one model.** The second model is smaller in scope: one cycle, one question per family per case.
-- **Family and cycle results have no intervals.**
+- **Family results have no intervals.** The cycle split has intervals only for `search` against each summary, added after the plan.
+- **Some analyses came after the plan.** The paired differences by cycle and the answers that commit to a value were added after the results were in. They decide no hypothesis and are listed in [PLAN.md's Deviations](PLAN.md#deviations).
 
 ## Next steps
 

@@ -275,6 +275,45 @@ def test_by_cycle_and_family(result: dict[str, Any]) -> None:
     assert arm(result, "ceiling")["by_family"][TC] == {"questions": 1, "counted": 0, "score": 0.0}
 
 
+def test_wrong_and_stale_among_answered(result: dict[str, Any]) -> None:
+    # search answers all six (the abstention question with "Friday"); wrong on c1/q3, c1/q4 and
+    # c2/q1, so 3 of 6. Its stale pool (q1 twice, q3) is all answered, 2 stale: 2 of 3.
+    search = arm(result, "search")
+    assert search["wrong_among_answered"] | {"low": None, "high": None} == {
+        "point": 0.5,
+        "low": None,
+        "high": None,
+        "wrong": 3,
+        "answered": 6,
+    }
+    assert search["stale_among_answered"]["point"] == float(Fraction(2, 3))
+    # summary abstains on c1/q2, c1/q3 (an empty list) and q4, and c2/q2 is unusable: it
+    # answers c1/q1 (right) and c2/q1 (stale), so 1 of 2 wrong and 1 of 2 stale, against the
+    # plan's stale-answer rate of 1 of 3.
+    summary = arm(result, "summary")
+    assert summary["wrong_among_answered"]["answered"] == 2
+    assert summary["wrong_among_answered"]["point"] == 0.5
+    assert summary["stale_among_answered"]["point"] == 0.5
+    assert summary["stale_rate"]["point"] == float(Fraction(1, 3))
+    # floor never commits to an answer, so both are undefined.
+    assert arm(result, "floor")["wrong_among_answered"]["point"] is None
+    # search-nudged's partial credit on q3 is wrong: 1 of 5 answered.
+    assert arm(result, "search-nudged")["wrong_among_answered"]["point"] == 0.2
+    assert "wrong_among_answered" in difference(result, "search-nudged", "search")
+
+
+def test_cycle_differences(result: dict[str, Any]) -> None:
+    # search - summary-big. Cycle 0: search DO (1, 0) = 0.5 and NP 1, so 1.5/8; summary-big DO
+    # (1, 1) = 1 and NP 0, so 1/8: 0.5/8. Cycle 4: search NP 1 (DO 0, TC 0), so 1/8;
+    # summary-big DO 0, NP 0, TC not counted, so 0: 1/8.
+    entries = result["main"]["cycle_differences"]
+    big = {e["cycle"]: e for e in entries if e["b"] == "summary-big"}
+    assert big[0]["score"]["point"] == 0.0625
+    assert big[4]["score"]["point"] == 0.125
+    assert {e["questions"] for e in entries} == {3}
+    assert {(e["a"], e["b"]) for e in entries} == set(analyze.CYCLE_PAIRS)
+
+
 def test_hypotheses_pass(result: dict[str, Any]) -> None:
     h = {item["hypothesis"]: item for item in result["hypotheses"]}
     assert [h[n]["verdict"] for n in (1, 2, 3, 4)] == ["pass"] * 4

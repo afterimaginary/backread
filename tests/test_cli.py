@@ -461,6 +461,56 @@ def test_a_cache_folder_others_can_write_to_is_not_used(
     assert list(cache.iterdir()) == []
 
 
+def cache_files(folder: Path, *names_and_mtimes: tuple[str, float]) -> list[Path]:
+    paths: list[Path] = []
+    for name, mtime in names_and_mtimes:
+        path = folder / f"{name}.pickle"
+        path.write_bytes(b"x" * 10)
+        os.utime(path, (mtime, mtime))
+        paths.append(path)
+    return paths
+
+
+def test_eviction_keeps_the_most_recently_used_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "CACHE_MAX_FILES", 2)
+    old, middle, new = cache_files(tmp_path, ("old", 1), ("middle", 2), ("new", 3))
+    store.evict(tmp_path, keep=new)
+    assert sorted(tmp_path.iterdir()) == sorted([middle, new])
+    assert old not in list(tmp_path.iterdir())
+
+
+def test_eviction_caps_the_total_size_but_keeps_the_file_just_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "CACHE_MAX_BYTES", 15)
+    older, newer, written = cache_files(tmp_path, ("older", 1), ("newer", 2), ("written", 0))
+    store.evict(tmp_path, keep=written)
+    assert list(tmp_path.iterdir()) == [written]
+    monkeypatch.setattr(store, "CACHE_MAX_BYTES", 5)  # even when it alone is over the cap
+    store.evict(tmp_path, keep=written)
+    assert list(tmp_path.iterdir()) == [written]
+    assert not older.exists() and not newer.exists()
+
+
+def test_caching_a_new_transcript_evicts_the_least_recently_used(
+    session: Path,
+    cache: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(store, "CACHE_MAX_FILES", 1)
+    other = tmp_path / "other" / session.name
+    shutil.copytree(session.parent, other.parent)
+    assert run(capsys, "search", "--transcript", str(session), "Clementine")[0] == 0
+    [first] = cache.iterdir()
+    assert run(capsys, "search", "--transcript", str(other), "Clementine")[0] == 0
+    [second] = cache.iterdir()
+    assert second != first
+
+
 def test_the_cache_folder_follows_xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("BACKREAD_CACHE_DIR")
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))

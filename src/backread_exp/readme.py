@@ -19,7 +19,7 @@ result".
 from collections.abc import Sequence
 from typing import Any
 
-from backread_exp.analyze import ARMS, fmt_num, fmt_pct
+from backread_exp.analyze import ARMS, fmt_num, fmt_pct, fmt_usd
 from backread_exp.cost import LedgerEntry
 from backread_exp.document import MAIN_SPEND, OTHER_SPEND, SPEND_PARTS, spend_parts
 
@@ -35,6 +35,25 @@ def _word(n: int) -> str:
 
 def _signed(value: float) -> str:
     return f"{value:+.3f}"
+
+
+def _cycle_gap(run: dict[str, Any], cycle: int) -> dict[str, Any] | None:
+    """The run's paired `search` - `summary-big` score difference at `cycle`, if it has one."""
+    return next(
+        (
+            e["score"]
+            for e in run.get("cycle_differences", [])
+            if (e["cycle"], e["a"], e["b"]) == (cycle, "search", "summary-big")
+        ),
+        None,
+    )
+
+
+def _with_interval(estimate: dict[str, Any], between: str = " ") -> str:
+    return (
+        f"{_signed(estimate['point'])}{between}"
+        f"[{_signed(estimate['low'])}, {_signed(estimate['high'])}]"
+    )
 
 
 def _per_thousand(usd: float | None) -> str:
@@ -146,6 +165,25 @@ def expected(
         ]
         if second is not None:
             fragments.append(three_models_alt(summary))
+            first, last = _cycle_gap(main, 0), _cycle_gap(main, 4)
+            second_last, third_last = _cycle_gap(second, 4), _cycle_gap(third, 4)
+            if first and last and second_last and third_last:
+                fragments += [
+                    "After one, they tied: search minus the bigger summary was"
+                    f" {_with_interval(first, ', 95% interval ')}. After the fifth, search was"
+                    f" ahead by {_with_interval(last)} on `{model}`, and it was ahead at that"
+                    f" point on all three models tried: {_with_interval(second_last)} on"
+                    f" `{second['model']}` and {_with_interval(third_last)} on"
+                    f" `{third['model']}`.",
+                ]
+            per_question = {
+                arm: fmt_usd(second["arms"][arm]["usd_per_question"])
+                for arm in ("search", "summary-big")
+            }
+            fragments.append(
+                f"On `{second['model']}` it cost slightly more per question"
+                f" ({per_question['search']} against {per_question['summary-big']})"
+            )
     return fragments
 
 
@@ -173,6 +211,22 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
     def cheapest(among: Sequence[str]) -> str:
         return min(among, key=per_correct)
 
+    second = summary.get("second_model")
+    second_arms: dict[str, Any] = second["arms"] if second else {}
+
+    def second_costs_more_per_question() -> bool:
+        if not second_arms:
+            return False
+        search, big = (second_arms[a]["usd_per_question"] for a in ("search", "summary-big"))
+        return search > big
+
+    gaps = [
+        _cycle_gap(run, cycle)
+        for run, cycle in ((summary["main"], 4), (second, 4), (summary.get("third_model"), 4))
+        if run is not None
+    ]
+    first_gap = _cycle_gap(summary["main"], 0)
+
     better = [a for a in arms if arms[a]["score"]["point"] > arms["summary"]["score"]["point"]]
     third = summary.get("third_model")
     third_arms: dict[str, Any] = third["arms"] if third else {}
@@ -197,6 +251,14 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
         "A stronger reader doesn't remove the need.": bool(third_arms)
         and third_arms["search"]["score"]["point"] > third_arms["summary-big"]["score"]["point"],
         "search cost about as much per correct answer as the bigger summary": third_close_in_cost(),
+        "After one, they tied": first_gap is not None
+        and first_gap["low"] is not None
+        and first_gap["low"] <= 0 <= first_gap["high"],
+        "it was ahead at that point on all three models tried": len(gaps) == 3
+        and all(g is not None and g["low"] is not None and g["low"] > 0 for g in gaps),
+        "Search was cheaper only on Haiku.": per_correct("search") < per_correct("summary-big")
+        and second_costs_more_per_question()
+        and third_close_in_cost(),
     }
 
 

@@ -83,6 +83,17 @@ Flip rate between the two `summary` runs: 2.5% (43 of 1694 questions).
 
 Summary state is one sample per question: between two `summary` runs it changed on 2.5% of questions (43 of 1694).
 
+### Main run: answers that commit to a value
+
+| Arm | Answered | Wrong among answered | 95% interval | Stale among answered | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| `floor` | 0 | n/a (0) | n/a | n/a (0 of 0) | n/a |
+| `summary` | 989 | 12.8% (127) | [10.7%, 14.9%] | 10.6% (36 of 340) | [7.0%, 13.8%] |
+| `summary-big` | 1,348 | 10.8% (146) | [9.1%, 12.6%] | 16.9% (77 of 455) | [12.9%, 21.6%] |
+| `search` | 1,493 | 12.2% (182) | [10.3%, 14.1%] | 13.1% (72 of 549) | [10.4%, 15.7%] |
+| `search-nudged` | 1,550 | 12.3% (191) | [10.6%, 14.2%] | 13.6% (79 of 583) | [11.0%, 16.0%] |
+| `ceiling` | 1,634 | 1.7% (27) | [1.0%, 2.3%] | 2.9% (18 of 630) | [1.7%, 4.2%] |
+
 ### Main run: score by cycle
 
 | Arm | Cycle 0 | Cycle 4 |
@@ -93,6 +104,13 @@ Summary state is one sample per question: between two `summary` runs it changed 
 | `search` | 0.890 | 0.718 |
 | `search-nudged` | 0.904 | 0.756 |
 | `ceiling` | 0.945 | 0.967 |
+
+### Main run: paired differences by cycle
+
+| Model | Cycle | Questions per arm | `search` - `summary-big` | 95% interval | `search` - `summary` | 95% interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| `claude-haiku-5-5` | 0 | 887 | -0.002 | [-0.027, +0.025] | +0.238 | [+0.207, +0.269] |
+| `claude-haiku-5-5` | 4 | 915 | +0.155 | [+0.114, +0.200] | +0.317 | [+0.287, +0.349] |
 
 ### Main run: score by family
 
@@ -148,6 +166,15 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 Summary state is one sample per question: between two `summary` runs it changed on 2.5% of questions (43 of 1694).
 
+### Second model: answers that commit to a value
+
+| Arm | Answered | Wrong among answered | 95% interval | Stale among answered | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| `summary` | 179 | 22.9% (41) | [16.7%, 29.2%] | 19.4% (21 of 108) | [13.3%, 26.3%] |
+| `summary-big` | 266 | 19.9% (53) | [15.3%, 24.8%] | 22.9% (36 of 157) | [17.3%, 28.5%] |
+| `search` | 339 | 17.7% (60) | [14.0%, 21.4%] | 17.2% (35 of 203) | [12.2%, 22.6%] |
+| `search-nudged` | 340 | 19.1% (65) | [15.2%, 22.9%] | 16.7% (34 of 203) | [12.2%, 21.8%] |
+
 ### Second model: score by cycle
 
 | Arm | Cycle 4 |
@@ -156,6 +183,12 @@ Summary state is one sample per question: between two `summary` runs it changed 
 | `summary-big` | 0.617 |
 | `search` | 0.812 |
 | `search-nudged` | 0.797 |
+
+### Second model: paired differences by cycle
+
+| Model | Cycle | Questions per arm | `search` - `summary-big` | 95% interval | `search` - `summary` | 95% interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| `claude-sonnet-5-5` | 4 | 384 | +0.195 | [+0.134, +0.253] | +0.387 | [+0.341, +0.428] |
 
 ### Second model: score by family
 
@@ -211,6 +244,15 @@ Summary state is one sample per question: between two `summary` runs it changed 
 
 Summary state is one sample per question: between two `summary` runs it changed on 2.5% of questions (43 of 1694).
 
+### Third model: answers that commit to a value
+
+| Arm | Answered | Wrong among answered | 95% interval | Stale among answered | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| `summary` | 179 | 21.8% (39) | [16.5%, 27.6%] | 17.4% (19 of 109) | [11.2%, 24.6%] |
+| `summary-big` | 263 | 19.4% (51) | [14.2%, 24.5%] | 23.1% (36 of 156) | [16.6%, 29.6%] |
+| `search` | 338 | 13.0% (44) | [9.4%, 16.8%] | 14.1% (28 of 199) | [9.8%, 18.6%] |
+| `search-nudged` | 344 | 13.4% (46) | [9.5%, 17.3%] | 13.2% (27 of 204) | [8.5%, 18.6%] |
+
 ### Third model: score by cycle
 
 | Arm | Cycle 4 |
@@ -219,6 +261,12 @@ Summary state is one sample per question: between two `summary` runs it changed 
 | `summary-big` | 0.616 |
 | `search` | 0.849 |
 | `search-nudged` | 0.859 |
+
+### Third model: paired differences by cycle
+
+| Model | Cycle | Questions per arm | `search` - `summary-big` | 95% interval | `search` - `summary` | 95% interval |
+| --- | --- | --- | --- | --- | --- | --- |
+| `claude-opus-5-5` | 4 | 384 | +0.233 | [+0.177, +0.286] | +0.421 | [+0.374, +0.466] |
 
 ### Third model: score by family
 

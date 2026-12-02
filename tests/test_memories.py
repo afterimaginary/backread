@@ -23,7 +23,7 @@ from spend_fixtures import frozen_repo
 from backread_exp import cli
 from backread_exp.arms import MemoryFiles
 from backread_exp.compact import COMPACTOR_MODEL
-from backread_exp.cost import REPO_ROOT, Ledger, spent
+from backread_exp.cost import COMMITTED_LEDGER, REPO_ROOT, Ledger, spent
 from backread_exp.dataset import SUITE, Case, load_practice
 from backread_exp.memories import (
     COMPACTOR_TOKENIZER_RATIO,
@@ -234,7 +234,7 @@ def test_estimate_matches_what_the_pilot_spent(budget: int) -> None:
     ]
     projected = estimate_memories(todos, budget)
 
-    ledger = Ledger(REPO_ROOT / "results" / "ledger.jsonl").entries()
+    ledger = Ledger(REPO_ROOT / COMMITTED_LEDGER).entries()
     actual = spent(ledger, f"memories-{budget}-3-cases")
 
     assert actual > 0
@@ -257,7 +257,7 @@ def test_paid_calls_go_through_the_spend_guard(
 
     assert status == 0, out
     assert "Saved 5 memories." in out
-    entries = Ledger(repo / "results" / "ledger.jsonl").entries()
+    entries = Ledger(repo / COMMITTED_LEDGER).entries()
     assert len(entries) == 5
     assert {e.run_id for e in entries} == {"memories-1024-1-cases"}
     assert all(e.model == COMPACTOR_MODEL and e.usd > 0 for e in entries)
@@ -278,7 +278,7 @@ def test_the_run_cap_stops_before_any_call(tmp_path: Path, monkeypatch: pytest.M
 
     assert status == 1
     assert not files.root.exists()
-    assert Ledger(repo / "results" / "ledger.jsonl").entries() == []
+    assert Ledger(repo / COMMITTED_LEDGER).entries() == []
 
 
 def test_paid_calls_need_the_plan_frozen_tag(tmp_path: Path) -> None:
@@ -389,7 +389,7 @@ def test_a_call_waiting_for_room_does_not_start_after_an_error(
         )
 
     assert provider.calls == 1
-    assert Ledger(repo / "results" / "ledger.jsonl").entries() == []
+    assert Ledger(repo / COMMITTED_LEDGER).entries() == []
 
 
 def test_the_estimate_names_saved_cycles_that_are_made_again(tmp_path: Path) -> None:

@@ -148,6 +148,17 @@ def tokens(trace: Trace) -> int:
     return usage.input + usage.cache_write + usage.cache_read + usage.output
 
 
+def abstained(trace: Trace) -> bool:
+    """The answer was "not stated", or an empty selection on a multi or list question."""
+    result = trace.result
+    return result.abstained or (result.format in ("multi", "list") and trace.answer == [])
+
+
+def answered(trace: Trace) -> bool:
+    """A usable answer that commits to a value: not an abstention. Only these can be stale."""
+    return is_usable(trace) and not abstained(trace)
+
+
 def summary_state(trace: Trace) -> State | None:
     """A `summary` reader's answer as a summary state, or None for a question that gets none.
 
@@ -158,7 +169,7 @@ def summary_state(trace: Trace) -> State | None:
         return None
     if is_correct(trace):
         return "held"
-    if result.abstained or (result.format in ("multi", "list") and trace.answer == []):
+    if abstained(trace):
         return "missing"
     return "misled"
 
@@ -216,14 +227,23 @@ class _Tally:
     stale_pool: int
     trapped: int
     trap_pool: int
+    answered: int = 0
+    answered_wrong: int = 0
+    stale_answered: int = 0
+    """Questions in the stale-answer pool that got an answer (`answered`)."""
 
 
 def _tally(traces: Iterable[Trace]) -> _Tally:
     family_sum = [0.0] * len(FAMILIES)
     family_counted = [0] * len(FAMILIES)
     stale = stale_pool = trapped = trap_pool = 0
+    gave = wrong = stale_gave = 0
     for trace in traces:
         result = scored(trace)
+        if answered(trace):
+            gave += 1
+            wrong += not is_correct(trace)
+            stale_gave += result.stale_possible
         index = FAMILIES.index(trace.family)
         for value in counted([result]):
             family_sum[index] += value
@@ -232,7 +252,17 @@ def _tally(traces: Iterable[Trace]) -> _Tally:
         stale += result.stale_possible and result.stale
         trap_pool += result.trap_possible
         trapped += result.trap_possible and result.trapped
-    return _Tally(tuple(family_sum), tuple(family_counted), stale, stale_pool, trapped, trap_pool)
+    return _Tally(
+        tuple(family_sum),
+        tuple(family_counted),
+        stale,
+        stale_pool,
+        trapped,
+        trap_pool,
+        gave,
+        wrong,
+        stale_gave,
+    )
 
 
 def _family_means(tally: _Tally) -> list[float]:
@@ -247,6 +277,7 @@ def _merge(tallies: Iterable[_Tally]) -> _Tally:
     family_sum = [0.0] * len(FAMILIES)
     family_counted = [0] * len(FAMILIES)
     stale = stale_pool = trapped = trap_pool = 0
+    gave = wrong = stale_gave = 0
     for tally in tallies:
         for index in range(len(FAMILIES)):
             family_sum[index] += tally.family_sum[index]
@@ -255,11 +286,26 @@ def _merge(tallies: Iterable[_Tally]) -> _Tally:
         stale_pool += tally.stale_pool
         trapped += tally.trapped
         trap_pool += tally.trap_pool
-    return _Tally(tuple(family_sum), tuple(family_counted), stale, stale_pool, trapped, trap_pool)
+        gave += tally.answered
+        wrong += tally.answered_wrong
+        stale_gave += tally.stale_answered
+    return _Tally(
+        tuple(family_sum),
+        tuple(family_counted),
+        stale,
+        stale_pool,
+        trapped,
+        trap_pool,
+        gave,
+        wrong,
+        stale_gave,
+    )
 
 
-STATISTICS = ("score", "stale_rate", "trap_rate")
-"""What gets an interval, per arm and as a paired difference."""
+STATISTICS = ("score", "stale_rate", "trap_rate", "wrong_among_answered", "stale_among_answered")
+"""What gets an interval, per arm and as a paired difference. The last two are analyses added
+after the plan (PLAN.md, Deviations): an abstention can never be stale or wrong in the same way
+as a committed answer, so they count only answers that commit to a value."""
 
 
 def _statistics(tally: _Tally) -> dict[str, float | None]:
@@ -267,6 +313,8 @@ def _statistics(tally: _Tally) -> dict[str, float | None]:
         "score": fmean(_family_means(tally)),
         "stale_rate": _float(_ratio(tally.stale, tally.stale_pool)),
         "trap_rate": _float(_ratio(tally.trapped, tally.trap_pool)),
+        "wrong_among_answered": _float(_ratio(tally.answered_wrong, tally.answered)),
+        "stale_among_answered": _float(_ratio(tally.stale, tally.stale_answered)),
     }
 
 
@@ -301,6 +349,8 @@ def _point(traces: Sequence[Trace]) -> dict[str, Fraction | None]:
         "score": exact_score(traces),
         "stale_rate": _ratio(tally.stale, tally.stale_pool),
         "trap_rate": _ratio(tally.trapped, tally.trap_pool),
+        "wrong_among_answered": _ratio(tally.answered_wrong, tally.answered),
+        "stale_among_answered": _ratio(tally.stale, tally.stale_answered),
     }
 
 
@@ -405,6 +455,16 @@ def _arm_summary(
             "trapped": tally.trapped,
             "questions": tally.trap_pool,
         },
+        "wrong_among_answered": {
+            **_estimate(point["wrong_among_answered"], boot[arm]["wrong_among_answered"]),
+            "wrong": tally.answered_wrong,
+            "answered": tally.answered,
+        },
+        "stale_among_answered": {
+            **_estimate(point["stale_among_answered"], boot[arm]["stale_among_answered"]),
+            "stale": tally.stale,
+            "answered": tally.stale_answered,
+        },
         "usable": {"share": _float(_ratio(usable, n)), "usable": usable, "questions": n},
         "correct": correct,
         "tokens_per_question": total_tokens / n,
@@ -474,7 +534,45 @@ def _run_summary(run: Run, states: SummaryStates) -> dict[str, Any]:
         "questions": sum(len(traces) for traces in run.arms.values()),
         "arms": {arm: _arm_summary(arm, traces, boot, states) for arm, traces in run.arms.items()},
         "differences": differences,
+        "cycle_differences": _cycle_differences(run),
     }
+
+
+CYCLE_PAIRS = (("search", "summary-big"), ("search", "summary"))
+"""The paired score differences given per cycle, an analysis added after the plan (PLAN.md,
+Deviations): whether search's lead over each summary depends on how many compactions came first."""
+
+
+def _cycle_differences(run: Run) -> list[dict[str, Any]]:
+    """Each `CYCLE_PAIRS` difference in score at each cycle, paired by case, with its interval.
+    Each cycle is bootstrapped on its own, over the cases with a trace at that cycle."""
+    out: list[dict[str, Any]] = []
+    for cycle in sorted({t.cycle for traces in run.arms.values() for t in traces}):
+        arms = {
+            arm: group
+            for arm, traces in run.arms.items()
+            if (group := tuple(t for t in traces if t.cycle == cycle))
+        }
+        cases = {t.case_id for group in arms.values() for t in group}
+        at_cycle = Run(
+            run.model, run.effort, run.run_ids, tuple(c for c in run.cases if c in cases), arms
+        )
+        boot = _bootstrap(at_cycle)
+        for a, b in CYCLE_PAIRS:
+            if a in arms and b in arms:
+                out.append(
+                    {
+                        "cycle": cycle,
+                        "a": a,
+                        "b": b,
+                        "questions": len(arms[a]),
+                        "score": _estimate(
+                            exact_score(arms[a]) - exact_score(arms[b]),
+                            _difference(boot[a]["score"], boot[b]["score"]),
+                        ),
+                    }
+                )
+    return out
 
 
 def _difference_entry(summary: dict[str, Any], a: str, b: str, name: str) -> Estimate | None:
@@ -736,6 +834,10 @@ def fmt_pct(value: float | None) -> str:
     return "n/a" if value is None else f"{100 * value:.1f}%"
 
 
+def fmt_signed(value: float | None) -> str:
+    return "n/a" if value is None else f"{value:+.3f}"
+
+
 def fmt_usd(value: float | None) -> str:
     return "n/a" if value is None else f"${value:.4f}"
 
@@ -858,6 +960,55 @@ def cycles_table(run: dict[str, Any]) -> list[str]:
     )
 
 
+def cycle_differences_table(runs: Sequence[dict[str, Any]]) -> list[str]:
+    """Each run's paired `CYCLE_PAIRS` score differences at each cycle, with intervals."""
+    header = ["Model", "Cycle", "Questions per arm"]
+    for a, b in CYCLE_PAIRS:
+        header += [f"`{a}` - `{b}`", "95% interval"]
+    rows: list[list[str]] = []
+    for run in runs:
+        entries: list[dict[str, Any]] = run["cycle_differences"]
+        for cycle in sorted({e["cycle"] for e in entries}):
+            at = {(e["a"], e["b"]): e for e in entries if e["cycle"] == cycle}
+            row = [f"`{run['model']}`", str(cycle), f"{next(iter(at.values()))['questions']:,}"]
+            for pair in CYCLE_PAIRS:
+                estimate = at[pair]["score"] if pair in at else None
+                row += [
+                    fmt_signed(None if estimate is None else estimate["point"]),
+                    fmt_interval(estimate, fmt_signed),
+                ]
+            rows.append(row)
+    return md_table(header, rows)
+
+
+def answered_table(run: dict[str, Any]) -> list[str]:
+    """Each arm's share of wrong and of stale answers among answers that commit to a value."""
+    rows: list[list[str]] = []
+    for arm, a in run["arms"].items():
+        wrong, stale = a["wrong_among_answered"], a["stale_among_answered"]
+        rows.append(
+            [
+                f"`{arm}`",
+                f"{wrong['answered']:,}",
+                f"{fmt_pct(wrong['point'])} ({wrong['wrong']:,})",
+                fmt_interval(wrong, fmt_pct),
+                f"{fmt_pct(stale['point'])} ({stale['stale']} of {stale['answered']})",
+                fmt_interval(stale, fmt_pct),
+            ]
+        )
+    return md_table(
+        [
+            "Arm",
+            "Answered",
+            "Wrong among answered",
+            "95% interval",
+            "Stale among answered",
+            "95% interval",
+        ],
+        rows,
+    )
+
+
 def families_table(run: dict[str, Any]) -> list[str]:
     """Each arm's score in each family."""
     arms: dict[str, Any] = run["arms"]
@@ -905,7 +1056,10 @@ def _run_tables(title: str, run: dict[str, Any], flip: dict[str, Any] | None) ->
     lines += ["", f"### {title}: paired differences", "", *differences_table(run)]
     lines += ["", f"### {title}: search behaviour by summary state", "", *by_state_table(run)]
     lines += ["", flip_note(flip)]
+    lines += ["", f"### {title}: answers that commit to a value", "", *answered_table(run)]
     lines += ["", f"### {title}: score by cycle", "", *cycles_table(run)]
+    lines += ["", f"### {title}: paired differences by cycle", ""]
+    lines += cycle_differences_table([run])
     lines += ["", f"### {title}: score by family", "", *families_table(run)]
     return [*lines, ""]
 

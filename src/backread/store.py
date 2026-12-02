@@ -14,6 +14,11 @@ cache, and a new compaction does invalidate it. Subagent transcripts are not has
 only takes their lines written before the boundary, which don't change afterwards. Nothing runs
 in the background; a cache that can't be read or written is rebuilt or skipped.
 
+A cached index can be a few times the size of its transcript, so the folder is kept small: after
+each write it keeps the `CACHE_MAX_FILES` most recently used files, and drops older ones once
+together they pass `CACHE_MAX_BYTES`. The file just written is always kept, and a cache hit
+counts as a use.
+
 The cache is a pickle, which can run code when loaded, so it is used only in a folder that
 belongs to the user and that no one else can write to (created with mode 0700, files 0600).
 """
@@ -33,6 +38,12 @@ from backread.transcript import BOUNDARY_SUBTYPE, Transcript, is_boundary, parse
 
 CACHE_FORMAT = 1
 """Bumped when the cached payload's shape changes."""
+
+CACHE_MAX_FILES = 8
+"""How many cached transcripts are kept: the most recently used."""
+
+CACHE_MAX_BYTES = 512 * 1024 * 1024
+"""How much the cache folder may hold. The newest file is kept even if it alone is larger."""
 
 # Claude Code names a project folder after the session's working directory, with every UTF-16
 # code unit other than an ASCII letter or digit replaced by `-` (so a character outside the Basic
@@ -181,6 +192,8 @@ def load(path: Path) -> Loaded:
         return Loaded(transcript, Index((r.handle, r.text) for r in transcript.records))
     file = cache_dir() / f"{_digest(str(path.resolve()).encode())[:32]}.pickle"
     if (cached := _read_cache(file, key)) is not None:
+        with contextlib.suppress(OSError):
+            os.utime(file)  # most recently used, so eviction keeps it
         return cached
     # A compaction landing while this reads only makes the next run's key differ, so it rebuilds.
     transcript = read(path)
@@ -256,6 +269,24 @@ def _write_cache(file: Path, key: str, loaded: Loaded) -> None:
         finally:
             with contextlib.suppress(OSError):
                 os.unlink(temporary)
+        evict(file.parent, keep=file)
+
+
+def evict(folder: Path, keep: Path) -> None:
+    """Removes cache files past the newest `CACHE_MAX_FILES`, or past `CACHE_MAX_BYTES` counted
+    from the newest, never `keep`. Files that vanish or can't be removed are left alone."""
+    files: list[tuple[float, int, Path]] = []
+    for path in folder.glob("*.pickle"):
+        with contextlib.suppress(OSError):
+            info = path.stat()
+            files.append((info.st_mtime, info.st_size, path))
+    files.sort(key=lambda f: (f[2] != keep, -f[0]))  # `keep` first, then newest first
+    total = 0
+    for count, (_, size, path) in enumerate(files, start=1):
+        total += size
+        if path != keep and (count > CACHE_MAX_FILES or total > CACHE_MAX_BYTES):
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def _private(path: Path) -> bool:

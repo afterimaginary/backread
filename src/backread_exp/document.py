@@ -19,6 +19,10 @@ go stale. The blocks (`BLOCKS`, plus `chart:<name>` for each chart):
 - `summary-states`: how many questions are in each summary state.
 - `by-state`: recovery and search rate by summary state, with the flip rate.
 - `cycles`, `families`: score by cycle and by family.
+- `cycle-differences`: `search`'s paired score differences from each summary at each cycle, for
+  every model. Added after the plan (PLAN.md, Deviations).
+- `answered`: the main run's wrong and stale answers among answers that commit to a value, and
+  the nudge's paired difference in both. Added after the plan (PLAN.md, Deviations).
 - `flip`: the flip rate between the two `summary` runs, overall and by family.
 - `cost`: the main run's reader cost per arm, and whether `search` or `summary-big` paid less
   per correct answer.
@@ -148,6 +152,34 @@ def _by_state(sources: Sources) -> list[str]:
 
 def _cycles(sources: Sources) -> list[str]:
     return analyze.cycles_table(sources.summary["main"])
+
+
+def _cycle_differences(sources: Sources) -> list[str]:
+    summary = sources.summary
+    runs = [summary["main"], summary["second_model"], summary.get("third_model")]
+    return analyze.cycle_differences_table([run for run in runs if run is not None])
+
+
+def _answered(sources: Sources) -> list[str]:
+    main = sources.summary["main"]
+    lines = analyze.answered_table(main)
+    pair = next(
+        (d for d in main["differences"] if (d["a"], d["b"]) == ("search-nudged", "search")), None
+    )
+    if pair is not None:
+        wrong, stale = pair["wrong_among_answered"], pair["stale_among_answered"]
+        lines += [
+            "",
+            "`search-nudged` - `search`, paired by case, in percentage points: wrong among"
+            f" answered {_points(wrong['point'])} {analyze.fmt_interval(wrong, _points)}, stale"
+            f" among answered {_points(stale['point'])} {analyze.fmt_interval(stale, _points)}.",
+        ]
+    return lines
+
+
+def _points(value: float | None) -> str:
+    """A difference of two rates, in percentage points with its sign."""
+    return "n/a" if value is None else f"{100 * value:+.1f}"
 
 
 def _families(sources: Sources) -> list[str]:
@@ -356,6 +388,8 @@ BLOCKS: dict[str, Block] = {
     "summary-states": _summary_states,
     "by-state": _by_state,
     "cycles": _cycles,
+    "cycle-differences": _cycle_differences,
+    "answered": _answered,
     "families": _families,
     "flip": _flip,
     "cost": _cost,

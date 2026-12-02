@@ -116,7 +116,61 @@ def test_a_lost_second_model_is_caught(
     text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
 ) -> None:
     found = readme.problems(text, {**summary, "second_model": None}, ledger, PICKS)
-    assert found == ["mentions a second-model run, but the summary has no second model"]
+    assert found == [
+        "says 'it was ahead at that point on all three models tried', which the analysis no"
+        " longer bears out",
+        "says 'Search was cheaper only on Haiku.', which the analysis no longer bears out",
+        "mentions a second-model run, but the summary has no second model",
+    ]
+
+
+def cycle_gap(summary: dict[str, Any], run: str, cycle: int) -> dict[str, Any]:
+    return next(
+        e["score"]
+        for e in summary[run]["cycle_differences"]
+        if (e["cycle"], e["a"], e["b"]) == (cycle, "search", "summary-big")
+    )
+
+
+def test_a_moved_cycle_difference_is_caught(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    moved = copy.deepcopy(summary)
+    cycle_gap(moved, "third_model", 4)["low"] = 0.1
+    found = readme.problems(text, moved, ledger, PICKS)
+    assert any("+0.233 [+0.100, +0.286] on `claude-opus-5-5`" in p for p in found)
+
+
+def test_a_cycle_0_gap_clear_of_zero_is_not_a_tie(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    moved = copy.deepcopy(summary)
+    cycle_gap(moved, "main", 0)["low"] = 0.001
+    found = readme.problems(text, moved, ledger, PICKS)
+    assert "says 'After one, they tied', which the analysis no longer bears out" in found
+
+
+def test_a_cycle_4_gap_touching_zero_is_not_a_lead_on_every_model(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    moved = copy.deepcopy(summary)
+    cycle_gap(moved, "second_model", 4)["low"] = -0.01
+    found = readme.problems(text, moved, ledger, PICKS)
+    assert (
+        "says 'it was ahead at that point on all three models tried', which the analysis no"
+        " longer bears out"
+    ) in found
+
+
+def test_search_cheaper_per_question_on_sonnet_breaks_haiku_only(
+    text: str, summary: dict[str, Any], ledger: list[LedgerEntry]
+) -> None:
+    moved = copy.deepcopy(summary)
+    moved["second_model"]["arms"]["search"]["usd_per_question"] = 0.01
+    found = readme.problems(text, moved, ledger, PICKS)
+    assert "says 'Search was cheaper only on Haiku.', which the analysis no longer bears out" in (
+        found
+    )
 
 
 def test_a_moved_third_model_score_is_caught(
