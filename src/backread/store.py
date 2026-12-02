@@ -27,8 +27,10 @@ import contextlib
 import hashlib
 import os
 import pickle
+import re
 import string
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -44,6 +46,12 @@ CACHE_MAX_FILES = 8
 
 CACHE_MAX_BYTES = 512 * 1024 * 1024
 """How much the cache folder may hold. The newest file is kept even if it alone is larger."""
+
+CACHE_FILE = re.compile(r"[0-9a-f]{32}\.pickle")
+"""backread's cache file names. Eviction touches nothing else in the folder."""
+
+STALE_TEMPORARY_SECONDS = 3600
+"""A partial write (`tmp*.tmp`) older than this was left by a process that died, and is removed."""
 
 # Claude Code names a project folder after the session's working directory, with every UTF-16
 # code unit other than an ASCII letter or digit replaced by `-` (so a character outside the Basic
@@ -273,13 +281,18 @@ def _write_cache(file: Path, key: str, loaded: Loaded) -> None:
 
 
 def evict(folder: Path, keep: Path) -> None:
-    """Removes cache files past the newest `CACHE_MAX_FILES`, or past `CACHE_MAX_BYTES` counted
-    from the newest, never `keep`. Files that vanish or can't be removed are left alone."""
+    """Removes backread's cache files past the newest `CACHE_MAX_FILES`, or past
+    `CACHE_MAX_BYTES` counted from the newest, never `keep`, and partial writes older than
+    `STALE_TEMPORARY_SECONDS`. Files that vanish or can't be removed are left alone."""
     files: list[tuple[float, int, Path]] = []
-    for path in folder.glob("*.pickle"):
+    now = time.time()
+    for path in folder.iterdir():
         with contextlib.suppress(OSError):
             info = path.stat()
-            files.append((info.st_mtime, info.st_size, path))
+            if CACHE_FILE.fullmatch(path.name):
+                files.append((info.st_mtime, info.st_size, path))
+            elif _is_temporary(path.name) and now - info.st_mtime > STALE_TEMPORARY_SECONDS:
+                path.unlink()
     files.sort(key=lambda f: (f[2] != keep, -f[0]))  # `keep` first, then newest first
     total = 0
     for count, (_, size, path) in enumerate(files, start=1):
@@ -287,6 +300,11 @@ def evict(folder: Path, keep: Path) -> None:
         if path != keep and (count > CACHE_MAX_FILES or total > CACHE_MAX_BYTES):
             with contextlib.suppress(OSError):
                 path.unlink()
+
+
+def _is_temporary(name: str) -> bool:
+    """Whether `name` is a partial write's, as `tempfile.mkstemp` names it in `_write_cache`."""
+    return name.startswith(tempfile.gettempprefix()) and name.endswith(".tmp")
 
 
 def _private(path: Path) -> bool:

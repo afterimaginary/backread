@@ -1,5 +1,6 @@
 """The `backread` command, on the captured Claude Code fixtures and small made-up transcripts."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -462,9 +463,10 @@ def test_a_cache_folder_others_can_write_to_is_not_used(
 
 
 def cache_files(folder: Path, *names_and_mtimes: tuple[str, float]) -> list[Path]:
+    """Cache files named as backread names them, from a short label, with the given mtimes."""
     paths: list[Path] = []
     for name, mtime in names_and_mtimes:
-        path = folder / f"{name}.pickle"
+        path = folder / f"{name.encode().hex():0<32}.pickle"
         path.write_bytes(b"x" * 10)
         os.utime(path, (mtime, mtime))
         paths.append(path)
@@ -478,7 +480,7 @@ def test_eviction_keeps_the_most_recently_used_files(
     old, middle, new = cache_files(tmp_path, ("old", 1), ("middle", 2), ("new", 3))
     store.evict(tmp_path, keep=new)
     assert sorted(tmp_path.iterdir()) == sorted([middle, new])
-    assert old not in list(tmp_path.iterdir())
+    assert not old.exists()
 
 
 def test_eviction_caps_the_total_size_but_keeps_the_file_just_written(
@@ -494,21 +496,53 @@ def test_eviction_caps_the_total_size_but_keeps_the_file_just_written(
     assert not older.exists() and not newer.exists()
 
 
-def test_caching_a_new_transcript_evicts_the_least_recently_used(
+def test_eviction_leaves_other_files_alone_but_clears_stale_partial_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "CACHE_MAX_FILES", 1)
+    old, new = cache_files(tmp_path, ("old", 1), ("new", 2))
+    foreign = tmp_path / "another-tool.pickle"
+    foreign.write_bytes(b"theirs")
+    os.utime(foreign, (0, 0))
+    stale, fresh = tmp_path / "tmpabc123.tmp", tmp_path / "tmpdef456.tmp"
+    stale.write_bytes(b"partial")
+    fresh.write_bytes(b"partial")
+    os.utime(stale, (0, 0))
+    store.evict(tmp_path, keep=new)
+    assert sorted(tmp_path.iterdir()) == sorted([foreign, fresh, new])
+    assert not old.exists() and not stale.exists()
+
+
+def test_a_cache_hit_counts_as_a_use(
     session: Path,
     cache: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(store, "CACHE_MAX_FILES", 1)
-    other = tmp_path / "other" / session.name
-    shutil.copytree(session.parent, other.parent)
-    assert run(capsys, "search", "--transcript", str(session), "Clementine")[0] == 0
-    [first] = cache.iterdir()
-    assert run(capsys, "search", "--transcript", str(other), "Clementine")[0] == 0
-    [second] = cache.iterdir()
-    assert second != first
+    monkeypatch.setattr(store, "CACHE_MAX_FILES", 2)
+    sessions: list[Path] = []
+    for name in ("a", "b", "c"):
+        copy = tmp_path / name / session.name
+        shutil.copytree(session.parent, copy.parent)
+        sessions.append(copy)
+    a, b, c = sessions
+
+    def cached(transcript: Path) -> Path:
+        name = hashlib.sha256(str(transcript.resolve()).encode()).hexdigest()[:32]
+        return cache / f"{name}.pickle"
+
+    def search(transcript: Path) -> None:
+        assert run(capsys, "search", "--transcript", str(transcript), "Clementine")[0] == 0
+
+    file_a, file_b = cached(a), cached(b)
+    search(a)
+    search(b)
+    os.utime(file_a, (1_000, 1_000))  # a older than b, whatever the clock's resolution
+    os.utime(file_b, (2_000, 2_000))
+    search(a)  # a cache hit refreshes a, so b is now the least recently used
+    search(c)
+    assert file_a.exists() and not file_b.exists()
 
 
 def test_the_cache_folder_follows_xdg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -253,15 +253,15 @@ def _tally(traces: Iterable[Trace]) -> _Tally:
         trap_pool += result.trap_possible
         trapped += result.trap_possible and result.trapped
     return _Tally(
-        tuple(family_sum),
-        tuple(family_counted),
-        stale,
-        stale_pool,
-        trapped,
-        trap_pool,
-        gave,
-        wrong,
-        stale_gave,
+        family_sum=tuple(family_sum),
+        family_counted=tuple(family_counted),
+        stale=stale,
+        stale_pool=stale_pool,
+        trapped=trapped,
+        trap_pool=trap_pool,
+        answered=gave,
+        answered_wrong=wrong,
+        stale_answered=stale_gave,
     )
 
 
@@ -290,15 +290,15 @@ def _merge(tallies: Iterable[_Tally]) -> _Tally:
         wrong += tally.answered_wrong
         stale_gave += tally.stale_answered
     return _Tally(
-        tuple(family_sum),
-        tuple(family_counted),
-        stale,
-        stale_pool,
-        trapped,
-        trap_pool,
-        gave,
-        wrong,
-        stale_gave,
+        family_sum=tuple(family_sum),
+        family_counted=tuple(family_counted),
+        stale=stale,
+        stale_pool=stale_pool,
+        trapped=trapped,
+        trap_pool=trap_pool,
+        answered=gave,
+        answered_wrong=wrong,
+        stale_answered=stale_gave,
     )
 
 
