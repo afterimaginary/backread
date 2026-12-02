@@ -189,10 +189,6 @@ Per 1,000 correct answers on the main run, at Anthropic's published prices:
 
 The hypotheses, prompts, seeds and pass conditions are in [PLAN.md](PLAN.md), tagged `plan-frozen` before the first paid call; CI fails if anything above its Deviations section changes. [REPORT.md](REPORT.md) has every result with its interval, the full limitations and next steps.
 
-## How this was built
-
-I wrote the [brief](docs/brief.md) and the preregistered [plan](PLAN.md): the question, the arms, the four hypotheses and their pass conditions, tagged `plan-frozen` before the first paid call. Claude Code agents implemented the harness, the plugin and the analysis, and ran the experiments, and most pull requests carry a review by a separate agent as a comment. I stepped in for the design decisions; the ones made after the plan was frozen are in its [Deviations](PLAN.md#deviations) log, each with its date and reason.
-
 ## License
 
 MIT. [CompactBench](https://github.com/compactbench/compactbench), which generates the conversations, is Apache 2.0, and the committed summaries, traces and excerpts that quote its conversations stay under that license; [NOTICE](NOTICE) lists them.
