@@ -17,7 +17,7 @@ The harness is built and runs end to end offline (`make offline`) against fake m
 
 ## Recently Done
 
-- The README headline matches the evidence: search ties the bigger summary after one compaction and leads after five on all three models, the bigger summary was cut off at its budget, and "cheaper" is Haiku only. REPORT.md adds paired `search` − summary intervals by cycle and wrong/stale answers among committed answers, both labelled as added after the plan (PLAN.md, Deviations); the ledger is gzipped, the search cache evicts old files, and this file moved to `docs/process/` (#125)
+- The README headline matches the evidence: search ties the bigger summary after one compaction and leads after five on all three models, the bigger summary was cut off at its budget, and "cheaper" is Haiku only. REPORT.md adds paired `search` − summary intervals by cycle and wrong/stale answers among committed answers, both labelled as added after the plan (PLAN.md, Deviations); the ledger is gzipped, the search cache evicts old files, and this file moved to `docs/process/` (#126)
 - The repository is public, and the `plan-frozen` tag ruleset is applied, so the tag can't be deleted or moved (#46)
 - README: the "Does it help?" section also gives the `claude-opus-5-5` scores, checked like the other numbers, since a stronger reader is the obvious objection (#119)
 - Third-model run on `claude-opus-5-5` at effort `high`, an extra added after the plan: the Sonnet run's four arms on all 48 cases, 1,536 questions, every answer usable, $49.06 against a $48.26 estimate; the report shows it beside the other two models and it decides no hypothesis ([third-model run](../third-model-run.md)) (#117)
