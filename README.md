@@ -11,9 +11,13 @@ When a long session fills its context, Claude Code replaces the conversation wit
 
 ## Does it help?
 
-In a controlled test, yes. It ran before the plugin was built, with direct questions rather than a live task. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer.
+In a preregistered test, yes, and most after repeated compaction. It ran before the plugin was built, with direct questions rather than a live task, and a deterministic scorer with no judge model. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size.
 
-A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85. On Opus, though, search cost about as much per correct answer as the bigger summary.
+The lead over the bigger summary depends on how many compactions came first. After one, they tied: search minus the bigger summary was -0.002, 95% interval [-0.027, +0.025]. After the fifth, search was ahead by +0.155 [+0.114, +0.200] on `claude-haiku-5-5`, and it was ahead at that point on all three models tried: +0.195 [+0.134, +0.253] on `claude-sonnet-5-5` and +0.233 [+0.177, +0.286] on `claude-opus-5-5`. The bigger summary also had a handicap: the compactor wrote past its 4,096-token budget, so most of those summaries were cut off at the limit.
+
+A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85.
+
+Search was cheaper only on Haiku. On `claude-haiku-5-5`, the capped keyword search used fewer tokens per question than the bigger summary and cost less per correct answer. On `claude-sonnet-5-5` it cost slightly more per question ($0.0158 against $0.0152), and on `claude-opus-5-5` search cost about as much per correct answer as the bigger summary.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="results/charts/three-models-dark.svg">
@@ -154,7 +158,7 @@ uv run python -m backread_exp run --model claude-haiku-5-5 --arms summary search
 
 `make estimate` prices only what isn't in `results/runs/` yet, which in a clone is almost nothing, so the estimate above points at an empty folder. `data/cache/` is ignored by git.
 
-`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl`, and a project-wide cap of $100 counts that ledger, including the $94 already in it. `make report REPORT_RUNS=data/cache/fresh-runs REPORT_OUT=data/cache/fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
+`run` prints its estimate before the first call, refuses any request that could take it past `--max-usd`, and resumes if run again. Every paid call is logged to `results/ledger.jsonl.gz`, and a project-wide cap of $100 counts that ledger, including the $94 already in it. `make report REPORT_RUNS=data/cache/fresh-runs REPORT_OUT=data/cache/fresh-results` reports a fresh run without touching `REPORT.md`. [CONTRIBUTING.md](CONTRIBUTING.md) lists every command.
 
 ### What it cost
 

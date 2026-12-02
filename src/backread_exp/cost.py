@@ -25,7 +25,7 @@ flight, the guarded wrappers wait for those to land instead of giving up.
 The project cap is a constant here and nothing takes it as a parameter: raising it is a code
 change, visible in a diff.
 
-Each call is written to two ledgers. `results/ledger.jsonl` in the checkout is the record that is
+Each call is written to two ledgers. `results/ledger.jsonl.gz` in the checkout is the record that is
 committed with a run's results. A second copy in the repository's shared git directory sees the
 calls of every checkout and worktree on this machine, merged or not. Project spend counts every
 entry found in either, once. A guard holds a lock in that shared directory for as long as it is
@@ -41,6 +41,7 @@ later moved aside (a superseded pilot) is left to that run.
 import argparse
 import asyncio
 import fcntl
+import gzip
 import json
 import math
 import os
@@ -252,18 +253,37 @@ class LedgerEntry:
     the line counts the call's worst case instead. Token fields are then zero."""
 
 
+COMMITTED_LEDGER = Path("results") / "ledger.jsonl.gz"
+"""The ledger committed with the results, relative to the repository. Gzipped to keep the
+repository small; each append adds one gzip member, which `gzip` reads as one stream."""
+
+
 class Ledger:
-    """An append-only file of paid calls, one JSON object per line."""
+    """An append-only file of paid calls, one JSON object per line, gzipped when the path ends
+    in `.gz`."""
 
     def __init__(self, path: Path) -> None:
         self.path = path
+
+    @property
+    def gzipped(self) -> bool:
+        return self.path.suffix == ".gz"
+
+    def _text(self) -> str:
+        if not self.gzipped:
+            return self.path.read_text()
+        try:
+            with gzip.open(self.path, "rt") as file:
+                return file.read()
+        except (OSError, EOFError) as error:  # a corrupt or cut-off member: spend is unknown
+            raise LedgerError(f"{self.path} can't be read: {error}") from None
 
     def entries(self) -> list[LedgerEntry]:
         """Every entry so far. A line that doesn't parse stops everything: spend can't be known."""
         if not self.path.exists():
             return []
         entries: list[LedgerEntry] = []
-        for number, line in enumerate(self.path.read_text().splitlines(), start=1):
+        for number, line in enumerate(self._text().splitlines(), start=1):
             try:
                 entry = LedgerEntry(**json.loads(line))
                 _aware(entry.time)
@@ -276,8 +296,8 @@ class Ledger:
         """Add one entry as one whole line, flushed to disk before returning."""
         line = json.dumps(asdict(entry), separators=(",", ":")) + "\n"
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a") as file:
-            file.write(line)
+        with self.path.open("ab") as file:
+            file.write(gzip.compress(line.encode(), mtime=0) if self.gzipped else line.encode())
             file.flush()
             os.fsync(file.fileno())
 
@@ -389,7 +409,7 @@ class SpendGuard:
         start = None if since is None else _aware(since)
         self.run_id = run_id
         self.max_usd = max_usd
-        self.ledger = ledger or Ledger(repo / "results" / "ledger.jsonl")
+        self.ledger = ledger or Ledger(repo / COMMITTED_LEDGER)
         shared_dir = shared_spend_dir(repo)
         self.shared_ledger = Ledger(shared_dir / "ledger.jsonl")
         self._lock_file = _lock(shared_dir / "paid-run.lock")

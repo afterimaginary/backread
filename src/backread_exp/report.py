@@ -27,14 +27,14 @@ import sys
 from pathlib import Path
 
 from backread_exp import analyze, charts, document, gallery
-from backread_exp.cost import Ledger, LedgerError
+from backread_exp.cost import COMMITTED_LEDGER, Ledger, LedgerError
 from backread_exp.run import REPO_ROOT, RunError
 from backread_exp.runs import find_runs
 
 RUNS_DIR = REPO_ROOT / "results" / "runs"
 OUT_DIR = REPO_ROOT / "results"
 DOCUMENT = REPO_ROOT / "REPORT.md"
-LEDGER = REPO_ROOT / "results" / "ledger.jsonl"
+LEDGER = REPO_ROOT / COMMITTED_LEDGER
 
 
 def report(

@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import gzip
 import inspect
 import json
 import runpy
@@ -32,9 +33,11 @@ from backread_exp import cost
 from backread_exp.cost import (
     ARMS,
     ASSUMPTIONS,
+    COMMITTED_LEDGER,
     PILOT,
     PLAN_FROZEN_AT,
     PROJECT_CAP_USD,
+    REPO_ROOT,
     REQUEST_OVERHEAD_TOKENS,
     SONNET_HIGH,
     SONNET_MEDIUM,
@@ -202,6 +205,31 @@ def test_a_broken_ledger_line_stops_everything(ledger: Ledger, frozen_repo: Path
         file.write('{"run_id": "a", "us')
     with pytest.raises(LedgerError, match=r"ledger.jsonl:2"):
         SpendGuard("a", max_usd=1, ledger=ledger, repo=frozen_repo)
+
+
+def test_a_gzipped_ledger_appends_a_member_per_entry_and_reads_them_all(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "ledger.jsonl.gz")
+    first, second = entry("a", 0.25), entry("b", 0.5)
+    ledger.append(first)
+    ledger.append(second)
+    assert ledger.entries() == [first, second]
+    # Still one valid gzip stream for any other reader.
+    with gzip.open(ledger.path, "rt") as file:
+        assert len(file.read().splitlines()) == 2
+
+
+def test_a_cut_off_gzipped_ledger_stops_everything(tmp_path: Path) -> None:
+    ledger = Ledger(tmp_path / "ledger.jsonl.gz")
+    ledger.append(entry("a", 0.25))
+    ledger.path.write_bytes(ledger.path.read_bytes()[:-6])
+    with pytest.raises(LedgerError, match=r"can't be read"):
+        ledger.entries()
+
+
+def test_the_committed_ledger_is_gzipped_and_readable() -> None:
+    entries = Ledger(REPO_ROOT / COMMITTED_LEDGER).entries()
+    assert COMMITTED_LEDGER.suffix == ".gz"
+    assert entries and all(e.usd >= 0 for e in entries)
 
 
 def test_a_ledger_time_without_a_zone_stops_everything(ledger: Ledger, frozen_repo: Path) -> None:
@@ -595,8 +623,8 @@ def test_spend_in_another_worktree_counts_before_it_is_merged(
     ) as there:
         run_until_refused(there, 3)
         spent_there = there.project_spent
-    # The main checkout's own results/ledger.jsonl has none of it.
-    here_ledger = Ledger(frozen_repo / "results" / "ledger.jsonl")
+    # The main checkout's own results/ledger.jsonl.gz has none of it.
+    here_ledger = Ledger(frozen_repo / COMMITTED_LEDGER)
     with SpendGuard("main", max_usd=1, ledger=here_ledger, repo=frozen_repo) as here:
         assert here_ledger.entries() == []
         assert spent_there > 0
@@ -608,7 +636,7 @@ def test_spend_in_either_ledger_counts_once(frozen_repo: Path, tmp_path: Path) -
     """A clone with committed spend, a run in its main checkout, then a run in a worktree that
     branched before that run was committed: neither ledger holds everything."""
     committed = entry("earlier", 40.0)
-    main_ledger = Ledger(frozen_repo / "results" / "ledger.jsonl")
+    main_ledger = Ledger(frozen_repo / COMMITTED_LEDGER)
     main_ledger.append(committed)
     with SpendGuard("main", max_usd=1, ledger=main_ledger, repo=frozen_repo) as here:
         run_until_refused(here, 2)

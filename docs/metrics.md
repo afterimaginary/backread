@@ -47,12 +47,14 @@ A run can span several run directories (for example the pilot's, when its traces
 | `shared_all` | With both: per arm, the score and search rate of all three models on the questions all three answered. Otherwise null |
 | `shared_questions` | With `--second-model`: per arm, the main run's and the second model's score and search rate on the questions both answered |
 
-A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, `arms` and `differences`. Each arm holds:
+A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, `arms`, `differences` and `cycle_differences`. Each arm holds:
 
 | Key | Holds |
 | --- | --- |
 | `score` | `point`, `low`, `high` |
 | `stale_rate`, `trap_rate` | `point`, `low`, `high`, the count (`stale`, `trapped`) and the pool (`questions`) |
+| `wrong_among_answered` | Added after the plan. Among usable answers that aren't an abstention ("not stated", or an empty selection on a multi or list question), the share not fully correct: `point`, `low`, `high`, `wrong` and `answered` |
+| `stale_among_answered` | Added after the plan. Among those answers on questions with a superseded answer, the share that were stale: `point`, `low`, `high`, `stale` and `answered` |
 | `usable` | `share`, `usable`, `questions` |
 | `correct` | Questions answered correctly |
 | `tokens_per_question`, `usd_total`, `usd_per_question`, `usd_per_correct` | Cost; `usd_per_correct` is null with no correct answer |
@@ -61,7 +63,9 @@ A run holds `model`, `effort`, `run_ids`, `cases` (in case order), `questions`, 
 | `by_state` | Per summary state: `questions`, `correct`, `recovery_rate`, and for the two search arms `searched`, `search_rate`, `searches`, `search_count` |
 | `without_state` | The arm's questions that have no summary state |
 
-`differences` lists every later arm minus every earlier one, in the order `floor`, `summary`, `summary-big`, `search`, `search-nudged`, `ceiling`: entries `a`, `b`, and an estimate each for `score`, `stale_rate` and `trap_rate`.
+`differences` lists every later arm minus every earlier one, in the order `floor`, `summary`, `summary-big`, `search`, `search-nudged`, `ceiling`: entries `a`, `b`, and an estimate each for `score`, `stale_rate`, `trap_rate`, `wrong_among_answered` and `stale_among_answered`.
+
+`cycle_differences`, added after the plan (PLAN.md, Deviations), gives `search` − `summary-big` and `search` − `summary` in score at each cycle on its own: entries `cycle`, `a`, `b`, `questions` (per arm) and a `score` estimate. Each cycle is bootstrapped separately, with the same seed and number of resamples, over the cases that have a trace at that cycle.
 
 `tables.md` renders the same data as Markdown. Rounding happens only there.
 

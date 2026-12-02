@@ -20,7 +20,7 @@ import backread_exp.run as runner
 from backread_exp import gates
 from backread_exp.arms import ARMS, Arm, MemoryFiles
 from backread_exp.cli import main
-from backread_exp.cost import Ledger, LedgerEntry, SpendGuard
+from backread_exp.cost import COMMITTED_LEDGER, Ledger, LedgerEntry, SpendGuard
 from backread_exp.estimate import CharCounter
 from backread_exp.gates import harness_hash
 from backread_exp.model import AnsweringFake, Effort, Reply, Usage
@@ -518,7 +518,7 @@ def test_an_error_in_a_paid_run_stops_every_further_paid_call(
 
     assert model.calls == 2  # the second question's search never got its follow-up call
     assert stopped.is_set()
-    assert len(Ledger(repo / "results" / "ledger.jsonl").entries()) == 2
+    assert len(Ledger(repo / COMMITTED_LEDGER).entries()) == 2
     assert list(read_traces(tmp_path / f"main-{model.name}")) == []
 
 
@@ -539,7 +539,7 @@ def test_a_paid_run_caps_only_spend_since_its_directory_was_created(
     run's cap; this run is capped on its own spend, resumes included."""
     synthetic_data(monkeypatch)
     repo = frozen_repo(tmp_path, monkeypatch)
-    ledger = Ledger(repo / "results" / "ledger.jsonl")
+    ledger = Ledger(repo / COMMITTED_LEDGER)
     run_id = "main-claude-haiku-5-5"
     earlier = LedgerEntry(
         id="superseded",
