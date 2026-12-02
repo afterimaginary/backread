@@ -191,7 +191,7 @@ The hypotheses, prompts, seeds and pass conditions are in [PLAN.md](PLAN.md), ta
 
 ## How this was built
 
-I wrote the [brief](docs/brief.md) and the preregistered [plan](PLAN.md). Claude Code agents implemented the harness, the plugin and the analysis, and ran the experiments. I read every pull request's diff and approved each merge from the agent's session, which is why the pull requests show no GitHub reviews. My decisions are on record in [PLAN.md](PLAN.md), tagged `plan-frozen` before the first paid call, and in its [Deviations](PLAN.md#deviations) log, which dates each later change to the method and gives its reason.
+I wrote the [brief](docs/brief.md) and the preregistered [plan](PLAN.md): the question, the arms, the four hypotheses and their pass conditions, tagged `plan-frozen` before the first paid call. Claude Code agents implemented the harness, the plugin and the analysis, and ran the experiments, and most pull requests carry a review by a separate agent as a comment. I stepped in for the design decisions; the ones made after the plan was frozen are in its [Deviations](PLAN.md#deviations) log, each with its date and reason.
 
 ## License
 
