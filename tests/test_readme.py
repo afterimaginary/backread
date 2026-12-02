@@ -86,7 +86,9 @@ def test_a_comparison_that_no_longer_holds_is_caught(
     found = readme.problems(text, moved, ledger, PICKS)
     assert found == [
         "says 'used fewer tokens per question than the bigger summary', which the analysis no"
-        " longer bears out"
+        " longer bears out",
+        "says 'Only on Haiku was search cheaper on every measure.', which the analysis no longer"
+        " bears out",
     ]
 
 
@@ -119,7 +121,9 @@ def test_a_lost_second_model_is_caught(
     assert found == [
         "says 'it was ahead at that point on all three models tried', which the analysis no"
         " longer bears out",
-        "says 'Search was cheaper only on Haiku.', which the analysis no longer bears out",
+        "says 'Only on Haiku was search cheaper on every measure.', which the analysis no"
+        " longer bears out",
+        "says 'but less per correct answer', which the analysis no longer bears out",
         "mentions a second-model run, but the summary has no second model",
     ]
 
@@ -168,9 +172,10 @@ def test_search_cheaper_per_question_on_sonnet_breaks_haiku_only(
     moved = copy.deepcopy(summary)
     moved["second_model"]["arms"]["search"]["usd_per_question"] = 0.01
     found = readme.problems(text, moved, ledger, PICKS)
-    assert "says 'Search was cheaper only on Haiku.', which the analysis no longer bears out" in (
-        found
-    )
+    assert (
+        "says 'Only on Haiku was search cheaper on every measure.', which the analysis no longer"
+        " bears out"
+    ) in found
 
 
 def test_a_moved_third_model_score_is_caught(

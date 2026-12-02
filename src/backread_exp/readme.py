@@ -183,6 +183,7 @@ def expected(
             fragments.append(
                 f"On `{second['model']}` it cost slightly more per question"
                 f" ({per_question['search']} against {per_question['summary-big']})"
+                " but less per correct answer"
             )
     return fragments
 
@@ -220,6 +221,12 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
         search, big = (second_arms[a]["usd_per_question"] for a in ("search", "summary-big"))
         return search > big
 
+    def second_cheaper_per_correct() -> bool:
+        if not second_arms:
+            return False
+        search, big = (second_arms[a]["usd_per_correct"] for a in ("search", "summary-big"))
+        return search is not None and big is not None and search < big
+
     gaps = [
         _cycle_gap(run, cycle)
         for run, cycle in ((summary["main"], 4), (second, 4), (summary.get("third_model"), 4))
@@ -256,9 +263,13 @@ def comparisons(summary: dict[str, Any]) -> dict[str, bool]:
         and first_gap["low"] <= 0 <= first_gap["high"],
         "it was ahead at that point on all three models tried": len(gaps) == 3
         and all(g is not None and g["low"] is not None and g["low"] > 0 for g in gaps),
-        "Search was cheaper only on Haiku.": per_correct("search") < per_correct("summary-big")
+        "Only on Haiku was search cheaper on every measure.": tokens("search")
+        < tokens("summary-big")
+        and arms["search"]["usd_per_question"] < arms["summary-big"]["usd_per_question"]
+        and per_correct("search") < per_correct("summary-big")
         and second_costs_more_per_question()
         and third_close_in_cost(),
+        "but less per correct answer": second_cheaper_per_correct(),
     }
 
 

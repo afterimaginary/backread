@@ -49,6 +49,7 @@ import subprocess
 import threading
 import time
 import uuid
+import zlib
 from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict, dataclass, replace
@@ -275,7 +276,7 @@ class Ledger:
         try:
             with gzip.open(self.path, "rt") as file:
                 return file.read()
-        except (OSError, EOFError) as error:  # a corrupt or cut-off member: spend is unknown
+        except (OSError, EOFError, zlib.error, UnicodeDecodeError) as error:  # spend is unknown
             raise LedgerError(f"{self.path} can't be read: {error}") from None
 
     def entries(self) -> list[LedgerEntry]:
