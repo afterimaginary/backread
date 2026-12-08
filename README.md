@@ -13,6 +13,8 @@ When a long session fills its context, Claude Code replaces the conversation wit
 
 In a preregistered test, yes, and most after repeated compaction. It ran before the plugin was built, with direct questions rather than a live task, and a deterministic scorer with no judge model. On 48 long conversations, each compacted five times, an agent answered questions about what had been said earlier. With a 1,024-token summary plus search, it scored 0.80, against 0.53 for the summary alone and 0.72 for a summary four times the size.
 
+Four hypotheses were fixed in [PLAN.md](PLAN.md) and tagged `plan-frozen` before the first paid call; three passed and one failed ([what happened](#what-happened)). Every score has a 95% interval, every paid call is in a spend ledger ($94.16 in all, [what it cost](#what-it-cost)), and `make report` rebuilds [REPORT.md](REPORT.md) from the committed traces with no API key ([rerun it](#rerun-it)).
+
 The lead over the bigger summary depends on how many compactions came first. After one, they tied: search minus the bigger summary was -0.002, 95% interval [-0.027, +0.025]. After the fifth, search was ahead by +0.155 [+0.114, +0.200] on `claude-haiku-5-5`, and it was ahead at that point on all three models tried: +0.195 [+0.134, +0.253] on `claude-sonnet-5-5` and +0.233 [+0.177, +0.286] on `claude-opus-5-5`. Both summaries were cut off at their budgets, since the compactor wrote past them: every 1,024-token summary, which the search arm also starts from, and most of the 4,096-token ones.
 
 A stronger reader doesn't remove the need. On the 384 questions after the fifth compaction that all three models answered, the summary alone scored 0.42 on `claude-haiku-5-5` and 0.43 on `claude-opus-5-5`; with search, 0.72 and 0.85.
